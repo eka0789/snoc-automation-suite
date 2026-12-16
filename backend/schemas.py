@@ -1,0 +1,436 @@
+"""Strict Pydantic v2 request and response schemas (extra='forbid' on all inputs)."""
+
+from datetime import datetime
+from typing import Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class StrictInModel(BaseModel):
+    """Base schema rejecting unknown fields to stop mass-assignment attacks."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class LoginRequest(StrictInModel):
+    email: str = Field(..., min_length=5, max_length=120)
+    password: str = Field(..., min_length=6, max_length=128)
+    totp_code: Optional[str] = Field(default=None, min_length=6, max_length=8)
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    email: str
+    full_name: str
+    role: str
+    site_code: str
+    is_active: bool = True
+    mfa_enabled: bool = False
+
+
+class ChangePasswordIn(StrictInModel):
+    current_password: str = Field(..., min_length=6, max_length=128)
+    new_password: str = Field(..., min_length=10, max_length=128)
+
+
+class MfaConfirmIn(StrictInModel):
+    totp_code: str = Field(..., min_length=6, max_length=8)
+
+
+class MfaDisableIn(StrictInModel):
+    current_password: str = Field(..., min_length=6, max_length=128)
+
+
+class UserCreateIn(StrictInModel):
+    email: str = Field(..., min_length=5, max_length=120)
+    full_name: str = Field(..., min_length=2, max_length=120)
+    password: str = Field(..., min_length=10, max_length=128)
+    role: Literal["L1_OPERATOR", "SUPERVISOR", "MANAGER"]
+    site_code: Literal["SEMARANG", "HQ_JAKARTA", "ALL"]
+
+
+class UserUpdateIn(StrictInModel):
+    full_name: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    role: Optional[Literal["L1_OPERATOR", "SUPERVISOR", "MANAGER"]] = None
+    site_code: Optional[Literal["SEMARANG", "HQ_JAKARTA", "ALL"]] = None
+    is_active: Optional[bool] = None
+
+
+class WebhookAlertIn(StrictInModel):
+    external_id: str = Field(..., min_length=2, max_length=64)
+    source_type: Literal["NOC", "SOC"]
+    source_tool: str = Field(..., min_length=2, max_length=48)
+    site_code: Literal["SEMARANG", "HQ_JAKARTA"]
+    host: str = Field(..., min_length=2, max_length=100)
+    src_ip: Optional[str] = Field(default=None, max_length=64)
+    rule_id: str = Field(..., min_length=2, max_length=64)
+    rule_level: int = Field(..., ge=1, le=15)
+    title: str = Field(..., min_length=3, max_length=200)
+    raw_summary: str = Field(..., min_length=3, max_length=2000)
+
+
+class TicketStatusUpdateIn(StrictInModel):
+    status: Literal["ACKNOWLEDGED", "MITIGATED", "RESOLVED"]
+
+
+class GuardrailRequestIn(StrictInModel):
+    ticket_id: int = Field(..., ge=1)
+    action_type: Literal["BLOCK_IP_FORTIGATE", "ISOLATE_HOST_EDR", "DISABLE_AD_ACCOUNT"]
+    target: str = Field(..., min_length=2, max_length=100)
+    reason: str = Field(..., min_length=5, max_length=255)
+    ttl_hours: int = Field(default=4, ge=1, le=24)
+
+
+class GuardrailDecisionIn(StrictInModel):
+    decision: Literal["APPROVE", "REJECT", "ROLLBACK"]
+    note: str = Field(..., min_length=3, max_length=255)
+
+
+class HandoverCreateIn(StrictInModel):
+    site_code: Literal["SEMARANG", "HQ_JAKARTA"]
+    shift_from: Literal["PAGI", "SIANG", "MALAM"]
+    shift_to: Literal["PAGI", "SIANG", "MALAM"]
+    active_incidents_summary: str = Field(..., min_length=3, max_length=1000)
+    sla_risk_summary: str = Field(..., min_length=3, max_length=1000)
+    scheduled_changes: str = Field(..., min_length=2, max_length=1000)
+    watchlist_hosts: str = Field(..., min_length=2, max_length=1000)
+
+
+class HandoverConfirmIn(StrictInModel):
+    note: Optional[str] = Field(default=None, max_length=255)
+
+
+class AllowlistCreateIn(StrictInModel):
+    entry_type: Literal["IP", "HOST", "ACCOUNT"]
+    value: str = Field(..., min_length=2, max_length=100)
+    description: str = Field(..., min_length=5, max_length=200)
+
+
+class CustomAlertSimIn(StrictInModel):
+    source_type: Literal["NOC", "SOC"]
+    source_tool: str = Field(..., min_length=2, max_length=48)
+    site_code: Literal["SEMARANG", "HQ_JAKARTA"]
+    host: str = Field(..., min_length=2, max_length=100)
+    src_ip: Optional[str] = Field(default=None, max_length=64)
+    rule_id: str = Field(..., min_length=2, max_length=64)
+    rule_level: int = Field(..., ge=1, le=15)
+    title: str = Field(..., min_length=3, max_length=200)
+    raw_summary: str = Field(..., min_length=3, max_length=2000)
+
+
+class MaintenanceCreateIn(StrictInModel):
+    site_code: Literal["SEMARANG", "HQ_JAKARTA"]
+    target_scope: str = Field(..., min_length=1, max_length=100)  # hostname, VLAN, or '*'
+    reason: str = Field(..., min_length=5, max_length=200)
+    duration_minutes: int = Field(default=60, ge=5, le=1440)
+
+
+class DecisionLedgerCreateIn(StrictInModel):
+    ticket_id: int = Field(..., ge=1)
+    root_cause_5whys: str = Field(..., min_length=5, max_length=1000)
+    resolution_action: str = Field(..., min_length=5, max_length=1000)
+    preventive_capa: str = Field(..., min_length=5, max_length=1000)
+
+
+class TicketOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    ticket_code: str
+    site_code: str
+    client_vlan: str
+    host: str
+    title: str
+    category: str
+    severity: str
+    status: str
+    dedup_key: str
+    event_count: int
+    asset_owner: str
+    runbook_ref: str
+    sla_minutes: int
+    sla_breached: bool
+    correlation_summary: Optional[str]
+    enrichment_json: Optional[str]
+    acknowledged_by: Optional[str]
+    acknowledged_at: Optional[datetime]
+    resolved_at: Optional[datetime]
+    created_at: datetime
+    updated_at: datetime
+
+
+class GuardrailActionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    ticket_id: int
+    site_code: str
+    action_type: str
+    target: str
+    reason: str
+    ttl_hours: int
+    status: str
+    requested_by: str
+    decided_by: Optional[str]
+    decision_note: Optional[str]
+    expires_at: Optional[datetime]
+    created_at: datetime
+    updated_at: datetime
+
+
+class AllowlistEntryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    entry_type: str
+    value: str
+    description: str
+
+
+class AssetOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    hostname: str
+    ip_address: str
+    site_code: str
+    client_vlan: str
+    asset_owner: str
+    criticality: str
+    agent_status: str
+    last_heartbeat_at: datetime
+    drift_status: str
+    backup_last_restore_ok: bool
+
+
+class HandoverOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    site_code: str
+    shift_from: str
+    shift_to: str
+    created_by: str
+    active_incidents_summary: str
+    sla_risk_summary: str
+    scheduled_changes: str
+    watchlist_hosts: str
+    status: str
+    confirmed_by: Optional[str]
+    confirmed_at: Optional[datetime]
+    created_at: datetime
+
+
+class AuditLogOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    request_id: str
+    actor_email: str
+    actor_role: str
+    site_code: str
+    action: str
+    resource_type: str
+    resource_id: str
+    outcome: str
+    details_json: str
+    created_at: datetime
+
+
+class DeadLetterOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    event_type: str
+    site_code: str
+    target_system: str
+    payload_json: str
+    error_message: str
+    retry_count: int
+    status: str
+    created_at: datetime
+    replayed_at: Optional[datetime]
+
+
+class NotificationLogOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    site_code: str
+    channel: str
+    severity: str
+    title: str
+    summary: str
+    delivery_mode: str
+    status: str
+    created_at: datetime
+
+
+class MaintenanceWindowOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    site_code: str
+    target_scope: str
+    reason: str
+    starts_at: datetime
+    ends_at: datetime
+    is_active: bool
+    created_by: str
+    created_at: datetime
+
+
+class DecisionLedgerOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    ticket_id: int
+    ticket_code: str
+    site_code: str
+    rule_id: str
+    host: str
+    category: str
+    root_cause_5whys: str
+    resolution_action: str
+    preventive_capa: str
+    recorded_by: str
+    prev_hash: str
+    entry_hash: str
+    created_at: datetime
+
+
+class MonitorCreateIn(StrictInModel):
+    name: str = Field(..., min_length=3, max_length=120)
+    site_code: Literal["SEMARANG", "HQ_JAKARTA"]
+    target_type: Literal["HTTP", "TCP", "SSL", "K8S_POD", "CLOUD_HEALTH"]
+    target_endpoint: str = Field(..., min_length=3, max_length=255)
+    host: str = Field(..., min_length=2, max_length=100)
+    expected_status: int = Field(default=200, ge=100, le=599)
+    timeout_ms: int = Field(default=3000, ge=200, le=15000)
+    ssl_min_days: int = Field(default=14, ge=1, le=90)
+
+
+class MonitorToggleIn(StrictInModel):
+    is_enabled: Optional[bool] = None
+    last_status: Optional[Literal["HEALTHY", "DEGRADED", "DOWN", "UNKNOWN"]] = None
+    ssl_days_remaining: Optional[int] = Field(default=None, ge=0, le=3650)
+    last_error: Optional[str] = Field(default=None, max_length=255)
+
+
+class MonitorOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    site_code: str
+    target_type: str
+    target_endpoint: str
+    host: str
+    expected_status: int
+    timeout_ms: int
+    ssl_min_days: int
+    last_status: str
+    last_latency_ms: Optional[int]
+    ssl_days_remaining: Optional[int]
+    last_error: Optional[str]
+    last_checked_at: Optional[datetime]
+    is_enabled: bool
+    created_by: str
+    created_at: datetime
+
+
+class VulnerabilityIn(StrictInModel):
+    cve_id: str = Field(..., min_length=4, max_length=64)
+    site_code: Literal["SEMARANG", "HQ_JAKARTA"]
+    asset_host: str = Field(..., min_length=2, max_length=100)
+    scanner_source: Literal["TRIVY", "WAZUH_VM", "OPENVAS", "CHECKOV_IAC", "GITLEAKS", "CLOUD_CSPM"]
+    target_layer: Literal["CONTAINER", "OS_ENDPOINT", "APPLICATION", "IAC_CLOUD", "NETWORK"]
+    package_or_resource: str = Field(..., min_length=2, max_length=160)
+    severity: Literal["CRITICAL", "HIGH", "MEDIUM", "LOW"]
+    cvss_score: float = Field(..., ge=0.0, le=10.0)
+    owner_team: str = Field(default="Security & Platform Ops", min_length=2, max_length=120)
+    remediation_note: Optional[str] = Field(default=None, max_length=1000)
+
+
+class VulnerabilityUpdateIn(StrictInModel):
+    status: Literal["OPEN", "IN_REMEDIATION", "RISK_ACCEPTED", "VERIFIED_CLOSED"]
+    remediation_note: Optional[str] = Field(default=None, max_length=1000)
+
+
+class VulnerabilityOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    cve_id: str
+    site_code: str
+    asset_host: str
+    scanner_source: str
+    target_layer: str
+    package_or_resource: str
+    severity: str
+    cvss_score: float
+    status: str
+    sla_due_at: datetime
+    sla_breached: bool
+    owner_team: str
+    remediation_note: Optional[str]
+    risk_approved_by: Optional[str]
+    created_at: datetime
+    updated_at: datetime
+    closed_at: Optional[datetime]
+
+
+class CapaCreateIn(StrictInModel):
+    site_code: Literal["SEMARANG", "HQ_JAKARTA"]
+    ledger_entry_id: Optional[int] = Field(default=None, ge=1)
+    title: str = Field(..., min_length=5, max_length=200)
+    owner_team: str = Field(..., min_length=2, max_length=120)
+    pic_email: str = Field(..., min_length=5, max_length=120)
+    due_days: int = Field(default=14, ge=1, le=180)
+
+
+class CapaUpdateIn(StrictInModel):
+    status: Literal["OPEN", "IN_PROGRESS", "OVERDUE", "CLOSED"]
+    verification_evidence: Optional[str] = Field(default=None, max_length=1000)
+
+
+class CapaOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    site_code: str
+    ledger_entry_id: Optional[int]
+    title: str
+    owner_team: str
+    pic_email: str
+    due_date: datetime
+    status: str
+    verification_evidence: Optional[str]
+    created_by: str
+    created_at: datetime
+    closed_at: Optional[datetime]
+
+
+class RosterUpsertIn(StrictInModel):
+    site_code: Literal["SEMARANG", "HQ_JAKARTA"]
+    shift_name: Literal["PAGI", "SIANG", "MALAM"]
+    l1_lead: str = Field(..., min_length=2, max_length=120)
+    l2_specialist: str = Field(..., min_length=2, max_length=120)
+    supervisor_oncall: str = Field(..., min_length=2, max_length=120)
+    escalation_channel: str = Field(default="#snoc-war-room", min_length=2, max_length=120)
+
+
+class RosterOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    site_code: str
+    shift_name: str
+    l1_lead: str
+    l2_specialist: str
+    supervisor_oncall: str
+    escalation_channel: str
+    is_active: bool
+    updated_at: datetime

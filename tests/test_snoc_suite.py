@@ -1,0 +1,1262 @@
+"""
+Comprehensive Integration & Negative Security Test Suite for SNOC-Flow.
+Covers all 4 NOC/SOC/SNOC Case Problems + OWASP Auth/RBAC/Anti-IDOR/HMAC/RateLimit/Headers.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT_DIR))
+
+TEST_JWT_SECRET = "test-suite-ephemeral-jwt-secret-key-min-32-chars"
+TEST_HMAC_SECRET = "test-suite-ephemeral-hmac-secret-24ch"
+TEST_DEMO_PASS = "SnocDemo!2026"
+
+
+class SnocAutomationSuiteTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._tmpdir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        db_path = Path(cls._tmpdir.name) / "test_snoc.db"
+        os.environ["SNOC_JWT_SECRET"] = TEST_JWT_SECRET
+        os.environ["SNOC_WEBHOOK_HMAC_SECRET"] = TEST_HMAC_SECRET
+        os.environ["SNOC_DB_URL"] = f"sqlite:///{db_path.as_posix()}"
+        os.environ["SNOC_SEED_DEMO_DATA"] = "true"
+        os.environ["SNOC_DEMO_PASSWORD"] = TEST_DEMO_PASS
+        os.environ["SNOC_RATE_LIMIT_LOGIN_PER_MIN"] = "5"
+        os.environ["SNOC_MAX_AUTO_ACTIONS_PER_HOUR"] = "5"
+        os.environ["SNOC_WATCHDOG_INTERVAL_SECONDS"] = "0"
+        os.environ["SNOC_EXECUTION_MODE"] = "DRY_RUN"
+
+        from fastapi import HTTPException
+        from fastapi.testclient import TestClient
+
+        from backend.config import get_settings
+        from backend.database import engine
+        from backend.main import app
+        from backend.security import compute_hmac_signature, login_rate_limiter, validate_outbound_url
+
+        get_settings.cache_clear()
+        cls.TestClient = TestClient
+        cls.app = app
+        cls.engine = engine
+        cls.get_settings = staticmethod(get_settings)
+        cls.HTTPException = HTTPException
+        cls.validate_outbound_url = staticmethod(validate_outbound_url)
+        cls.compute_hmac = staticmethod(compute_hmac_signature)
+        cls.rate_limiter = login_rate_limiter
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.engine.dispose()
+        cls._tmpdir.cleanup()
+
+    def setUp(self) -> None:
+        self.rate_limiter.reset()
+
+    def _login(self, client, email: str, password: str = TEST_DEMO_PASS, totp_code: str | None = None) -> dict:
+        payload = {"email": email, "password": password}
+        if totp_code:
+            payload["totp_code"] = totp_code
+        res = client.post("/api/v1/auth/login", json=payload)
+        self.assertEqual(res.status_code, 200, res.text)
+        csrf = res.cookies.get("snoc_csrf_token") or res.json().get("csrf_token")
+        if csrf:
+            client.headers["X-CSRF-Token"] = csrf
+        return res.json()
+
+    def test_01_security_headers_and_health(self) -> None:
+        with self.TestClient(self.app) as client:
+            res = client.get("/api/v1/health")
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.json()["status"], "ok")
+            self.assertEqual(res.headers.get("x-content-type-options"), "nosniff")
+            self.assertEqual(res.headers.get("x-frame-options"), "DENY")
+            self.assertIn("script-src 'self'", res.headers.get("content-security-policy", ""))
+            self.assertIn("object-src 'none'", res.headers.get("content-security-policy", ""))
+            self.assertEqual(res.headers.get("referrer-policy"), "strict-origin-when-cross-origin")
+
+            idx = client.get("/")
+            self.assertEqual(idx.status_code, 200)
+            self.assertIn("SNOC-Flow", idx.text)
+
+    def test_02_negative_unauthenticated_and_bad_hmac(self) -> None:
+        with self.TestClient(self.app) as client:
+            for endpoint in [
+                ("GET", "/api/v1/dashboard/summary"),
+                ("GET", "/api/v1/tickets"),
+                ("GET", "/api/v1/guardrails"),
+                ("GET", "/api/v1/ops/assets"),
+                ("GET", "/api/v1/audit-logs"),
+                ("POST", "/api/v1/simulator/run/case1_alert_storm"),
+            ]:
+                method, url = endpoint
+                resp = client.request(method, url)
+                self.assertEqual(resp.status_code, 401, f"Expected 401 for {method} {url}, got {resp.status_code}")
+
+            body = json.dumps(
+                {
+                    "external_id": "W-UNAUTH-1",
+                    "source_type": "SOC",
+                    "source_tool": "Wazuh",
+                    "site_code": "SEMARANG",
+                    "host": "app-cx-smg-01",
+                    "rule_id": "WAZUH-5712",
+                    "rule_level": 10,
+                    "title": "Test Unauthorized Webhook",
+                    "raw_summary": "Should be rejected",
+                }
+            ).encode("utf-8")
+            missing_sig = client.post("/api/v1/ingest/alert", content=body)
+            self.assertEqual(missing_sig.status_code, 401)
+            bad_sig = client.post(
+                "/api/v1/ingest/alert",
+                content=body,
+                headers={"X-Webhook-Signature": "deadbeef"},
+            )
+            self.assertEqual(bad_sig.status_code, 401)
+
+    def test_03_negative_mass_assignment_and_rate_limit(self) -> None:
+        with self.TestClient(self.app) as client:
+            self._login(client, "supervisor@transcosmos.local")
+            tickets = client.get("/api/v1/tickets").json()
+            tid = tickets[0]["id"]
+            # Extra unknown field in ticket update must fail with 422
+            mass_assign = client.patch(
+                f"/api/v1/tickets/{tid}/status",
+                json={"status": "RESOLVED", "role": "MANAGER", "site_code": "ALL"},
+            )
+            self.assertEqual(mass_assign.status_code, 422)
+
+            # Rate limiting login after 5 attempts from same IP+email
+            self.rate_limiter.reset()
+            for _ in range(5):
+                r = client.post(
+                    "/api/v1/auth/login",
+                    json={"email": "victim@transcosmos.local", "password": "WrongPassword123!"},
+                )
+                self.assertEqual(r.status_code, 401)
+            blocked = client.post(
+                "/api/v1/auth/login",
+                json={"email": "victim@transcosmos.local", "password": "WrongPassword123!"},
+            )
+            self.assertEqual(blocked.status_code, 429)
+
+    def test_04_negative_rbac_and_cross_site_idor(self) -> None:
+        with self.TestClient(self.app) as client_spv, self.TestClient(self.app) as client_l1, self.TestClient(
+            self.app
+        ) as client_hq:
+            self._login(client_spv, "supervisor@transcosmos.local")
+            self._login(client_l1, "l1.operator@transcosmos.local")
+            self._login(client_hq, "hq.operator@transcosmos.local")
+
+            # Supervisor runs Case 3 to create a PENDING_APPROVAL guardrail in SEMARANG
+            sim3 = client_spv.post("/api/v1/simulator/run/case3_guardrail_safety")
+            self.assertEqual(sim3.status_code, 200)
+
+            smg_guardrails = client_spv.get("/api/v1/guardrails").json()
+            pending = [g for g in smg_guardrails if g["status"] == "PENDING_APPROVAL"]
+            self.assertTrue(pending)
+            gid = pending[0]["id"]
+            smg_ticket_id = pending[0]["ticket_id"]
+
+            # L1 operator (same site) MUST get 403 when trying to approve guardrail or reset demo
+            l1_approve = client_l1.post(
+                f"/api/v1/guardrails/{gid}/decision",
+                json={"decision": "APPROVE", "note": "L1 trying privilege escalation"},
+            )
+            self.assertEqual(l1_approve.status_code, 403)
+            l1_reset = client_l1.post("/api/v1/simulator/reset")
+            self.assertEqual(l1_reset.status_code, 403)
+
+            # HQ_JAKARTA operator MUST get 403 when accessing SEMARANG ticket/handover/guardrail (anti-IDOR)
+            idor_ticket = client_hq.get(f"/api/v1/tickets/{smg_ticket_id}")
+            self.assertEqual(idor_ticket.status_code, 403)
+            idor_patch = client_hq.patch(
+                f"/api/v1/tickets/{smg_ticket_id}/status",
+                json={"status": "RESOLVED"},
+            )
+            self.assertEqual(idor_patch.status_code, 403)
+            idor_guardrail = client_hq.post(
+                "/api/v1/guardrails/request",
+                json={
+                    "ticket_id": smg_ticket_id,
+                    "action_type": "BLOCK_IP_FORTIGATE",
+                    "target": "198.51.100.88",
+                    "reason": "Cross site IDOR probe",
+                    "ttl_hours": 2,
+                },
+            )
+            self.assertEqual(idor_guardrail.status_code, 403)
+            idor_handover = client_hq.post(
+                "/api/v1/ops/handovers",
+                json={
+                    "site_code": "SEMARANG",
+                    "shift_from": "PAGI",
+                    "shift_to": "SIANG",
+                    "active_incidents_summary": "Cross-site attempt",
+                    "sla_risk_summary": "None",
+                    "scheduled_changes": "None",
+                    "watchlist_hosts": "None",
+                },
+            )
+            self.assertEqual(idor_handover.status_code, 403)
+
+    def test_05_case1_to_case4_automation_and_guardrail_lifecycle(self) -> None:
+        with self.TestClient(self.app) as client:
+            self._login(client, "supervisor@transcosmos.local")
+            reset_res = client.post("/api/v1/simulator/reset")
+            self.assertEqual(reset_res.status_code, 200)
+
+            # Case 1: 25 burst alerts -> 2 deduplicated tickets
+            c1 = client.post("/api/v1/simulator/run/case1_alert_storm")
+            self.assertEqual(c1.status_code, 200)
+            self.assertEqual(c1.json()["metrics"]["ingested"], 25)
+            self.assertEqual(c1.json()["metrics"]["created_tickets"], 2)
+            self.assertEqual(c1.json()["metrics"]["deduplicated"], 23)
+
+            # Case 2: NOC + SOC cross-correlation -> P1 SNOC_CORRELATED
+            c2 = client.post("/api/v1/simulator/run/case2_snoc_correlation")
+            self.assertEqual(c2.status_code, 200)
+            corr_tickets = client.get("/api/v1/tickets?category=SNOC_CORRELATED").json()
+            self.assertTrue(len(corr_tickets) >= 1)
+            self.assertEqual(corr_tickets[0]["severity"], "P1")
+
+            # Case 3: Allowlist blocks Office NAT, attacker waits Supervisor Approve & Rollback
+            c3 = client.post("/api/v1/simulator/run/case3_guardrail_safety")
+            self.assertEqual(c3.status_code, 200)
+            self.assertEqual(c3.json()["metrics"]["nat_status"], "BLOCKED_BY_ALLOWLIST")
+            self.assertEqual(c3.json()["metrics"]["attacker_status"], "PENDING_APPROVAL")
+
+            guardrails = client.get("/api/v1/guardrails").json()
+            pending_attacker = [g for g in guardrails if g["target"] == "198.51.100.77" and g["status"] == "PENDING_APPROVAL"][0]
+
+            approved = client.post(
+                f"/api/v1/guardrails/{pending_attacker['id']}/decision",
+                json={"decision": "APPROVE", "note": "IP penyerang terverifikasi di auth.log"},
+            )
+            self.assertEqual(approved.status_code, 200)
+            self.assertEqual(approved.json()["status"], "APPROVED_EXECUTED")
+
+            rolled_back = client.post(
+                f"/api/v1/guardrails/{pending_attacker['id']}/decision",
+                json={"decision": "ROLLBACK", "note": "Selesai masa isolasi dan divalidasi aman"},
+            )
+            self.assertEqual(rolled_back.status_code, 200)
+            self.assertEqual(rolled_back.json()["status"], "ROLLED_BACK")
+
+            # Case 4: Dead agent + SSH drift + handover draft & written confirmation
+            c4 = client.post("/api/v1/simulator/run/case4_ops_audit_drift")
+            self.assertEqual(c4.status_code, 200)
+            handovers = client.get("/api/v1/ops/handovers").json()
+            pending_ho = [h for h in handovers if h["status"] == "PENDING_CONFIRMATION"][0]
+            confirmed = client.post(
+                f"/api/v1/ops/handovers/{pending_ho['id']}/confirm",
+                json={"note": "Shift malam menerima catatan watchlist"},
+            )
+            self.assertEqual(confirmed.status_code, 200)
+            self.assertEqual(confirmed.json()["status"], "CONFIRMED")
+
+            # Compliance markdown export & valid HMAC webhook check
+            dl = client.get("/api/v1/ops/compliance-report/download")
+            self.assertEqual(dl.status_code, 200)
+            self.assertIn("attachment", dl.headers.get("content-disposition", ""))
+            self.assertIn("Laporan Bukti Kepatuhan", dl.text)
+
+            raw_webhook = json.dumps(
+                {
+                    "external_id": "WH-TEST-99",
+                    "source_type": "SOC",
+                    "source_tool": "Wazuh",
+                    "site_code": "HQ_JAKARTA",
+                    "host": "app-hq-01",
+                    "src_ip": "192.0.2.55",
+                    "rule_id": "WAZUH-5712",
+                    "rule_level": 10,
+                    "title": "Uji Webhook HMAC Valid",
+                    "raw_summary": "Payload terautentikasi HMAC-SHA256.",
+                }
+            ).encode("utf-8")
+            sig = self.compute_hmac(raw_webhook, TEST_HMAC_SECRET)
+            wh_res = client.post("/api/v1/ingest/alert", content=raw_webhook, headers={"X-Webhook-Signature": sig})
+            self.assertEqual(wh_res.status_code, 202)
+            self.assertEqual(wh_res.json()["action"], "CREATED_TICKET")
+
+    def test_06_refresh_token_rotation_and_reuse_detection(self) -> None:
+        with self.TestClient(self.app) as client:
+            self._login(client, "manager@transcosmos.local")
+            old_refresh = client.cookies.get("snoc_refresh_token")
+            self.assertTrue(old_refresh)
+
+            r1 = client.post("/api/v1/auth/refresh")
+            self.assertEqual(r1.status_code, 200)
+            client.headers["X-CSRF-Token"] = r1.json().get("csrf_token", "")
+            new_refresh = client.cookies.get("snoc_refresh_token")
+            self.assertNotEqual(old_refresh, new_refresh)
+
+            # Attempt to replay old rotated refresh token -> must return 401 reuse detection
+            client.cookies.set("snoc_refresh_token", old_refresh)
+            replay = client.post("/api/v1/auth/refresh")
+            self.assertEqual(replay.status_code, 401)
+
+    def test_07_case5_watchdog_dlq_chatops_and_prometheus(self) -> None:
+        with self.TestClient(self.app) as spv, self.TestClient(self.app) as l1:
+            self._login(spv, "supervisor@transcosmos.local")
+            self._login(l1, "l1.operator@transcosmos.local")
+
+            spv.post("/api/v1/simulator/reset")
+            c5 = spv.post("/api/v1/simulator/run/case5_dlq_and_sla_watchdog")
+            self.assertEqual(c5.status_code, 200)
+            metrics = c5.json()["metrics"]
+            self.assertGreaterEqual(metrics["auto_reverted"], 1)
+            self.assertGreaterEqual(metrics["sla_escalated"], 1)
+
+            guardrails = spv.get("/api/v1/guardrails").json()
+            self.assertTrue(any(g["status"] == "EXPIRED_AUTO_REVERTED" for g in guardrails))
+
+            tickets = spv.get("/api/v1/tickets").json()
+            self.assertTrue(any(t["sla_breached"] is True for t in tickets))
+
+            notifs = spv.get("/api/v1/ops/notifications").json()
+            self.assertTrue(any("[SLA BREACH]" in n["title"] and n["status"] == "DRY_RUN_LOGGED" for n in notifs))
+
+            dlq_id = metrics["dlq_id"]
+            # L1 cannot replay DLQ -> 403
+            l1_replay = l1.post(f"/api/v1/ops/dlq/{dlq_id}/replay")
+            self.assertEqual(l1_replay.status_code, 403)
+
+            # Supervisor replays DLQ -> 200 REPLAYED
+            spv_replay = spv.post(f"/api/v1/ops/dlq/{dlq_id}/replay")
+            self.assertEqual(spv_replay.status_code, 200)
+            self.assertEqual(spv_replay.json()["status"], "REPLAYED")
+
+            # Prometheus /metrics endpoint exposes live gauges
+            prom = spv.get("/metrics")
+            self.assertEqual(prom.status_code, 200)
+            self.assertIn("snoc_open_tickets", prom.text)
+            self.assertIn("snoc_dlq_pending", prom.text)
+
+    def test_08_manager_allowlist_crud_and_four_eyes(self) -> None:
+        with self.TestClient(self.app) as mgr, self.TestClient(self.app) as spv, self.TestClient(self.app) as l1:
+            self._login(mgr, "manager@transcosmos.local")
+            self._login(spv, "supervisor@transcosmos.local")
+            self._login(l1, "l1.operator@transcosmos.local")
+
+            new_entry = {"entry_type": "IP", "value": "10.50.0.10", "description": "SIP Trunk Gateway Protected"}
+            self.assertEqual(l1.post("/api/v1/allowlist", json=new_entry).status_code, 403)
+            self.assertEqual(spv.post("/api/v1/allowlist", json=new_entry).status_code, 403)
+
+            created = mgr.post("/api/v1/allowlist", json=new_entry)
+            self.assertEqual(created.status_code, 201)
+            entry_id = created.json()["id"]
+
+            # Proposing guardrail against newly added Allowlist IP -> BLOCKED_BY_ALLOWLIST
+            spv.post("/api/v1/simulator/run/case1_alert_storm")
+            smg_ticket = spv.get("/api/v1/tickets").json()[0]
+            blocked = spv.post(
+                "/api/v1/guardrails/request",
+                json={
+                    "ticket_id": smg_ticket["id"],
+                    "action_type": "BLOCK_IP_FORTIGATE",
+                    "target": "10.50.0.10",
+                    "reason": "Test proteksi allowlist dinamis",
+                    "ttl_hours": 4,
+                },
+            )
+            self.assertEqual(blocked.status_code, 201)
+            self.assertEqual(blocked.json()["status"], "BLOCKED_BY_ALLOWLIST")
+
+            self.assertEqual(mgr.delete(f"/api/v1/allowlist/{entry_id}").status_code, 200)
+
+            # Enforce Four-Eyes Segregation of Duties temporarily
+            os.environ["SNOC_ENFORCE_FOUR_EYES"] = "true"
+            self.get_settings.cache_clear()
+            try:
+                proposal = spv.post(
+                    "/api/v1/guardrails/request",
+                    json={
+                        "ticket_id": smg_ticket["id"],
+                        "action_type": "BLOCK_IP_FORTIGATE",
+                        "target": "198.51.100.222",
+                        "reason": "Test Four Eyes approval separation",
+                        "ttl_hours": 2,
+                    },
+                )
+                self.assertEqual(proposal.status_code, 201)
+                gid = proposal.json()["id"]
+
+                self_approve = spv.post(
+                    f"/api/v1/guardrails/{gid}/decision",
+                    json={"decision": "APPROVE", "note": "Self approve attempt"},
+                )
+                self.assertEqual(self_approve.status_code, 403)
+
+                mgr_approve = mgr.post(
+                    f"/api/v1/guardrails/{gid}/decision",
+                    json={"decision": "APPROVE", "note": "Second-pair approval by Manager"},
+                )
+                self.assertEqual(mgr_approve.status_code, 200)
+            finally:
+                os.environ["SNOC_ENFORCE_FOUR_EYES"] = "false"
+                self.get_settings.cache_clear()
+
+    def test_09_anti_ssrf_csrf_and_webhook_replay(self) -> None:
+        # 1. Anti-SSRF URL validator blocks metadata/loopback/private targets
+        for bad_url in [
+            "http://169.254.169.254/latest/meta-data/",
+            "https://127.0.0.1:8000/admin",
+            "https://localhost/webhook",
+            "http://example.com/non-https",
+        ]:
+            with self.assertRaises(self.HTTPException) as ctx:
+                self.validate_outbound_url(bad_url)
+            self.assertEqual(ctx.exception.status_code, 400)
+
+        self.assertEqual(
+            self.validate_outbound_url("https://hooks.slack.com/services/demo"),
+            "https://hooks.slack.com/services/demo",
+        )
+
+        # 2. CSRF Origin verification rejects untrusted cross-origin state mutation
+        with self.TestClient(self.app) as client:
+            self._login(client, "supervisor@transcosmos.local")
+            csrf_blocked = client.post(
+                "/api/v1/simulator/run/case1_alert_storm",
+                headers={"Origin": "https://evil.attacker.example"},
+            )
+            self.assertEqual(csrf_blocked.status_code, 403)
+
+            # 3. Webhook timestamp replay protection (>300s stale rejected -> 401; fresh accepted -> 202)
+            payload = json.dumps(
+                {
+                    "external_id": "WH-REPLAY-1",
+                    "source_type": "SOC",
+                    "source_tool": "Wazuh",
+                    "site_code": "HQ_JAKARTA",
+                    "host": "gw-hq-core",
+                    "src_ip": "192.0.2.88",
+                    "rule_id": "WAZUH-5712",
+                    "rule_level": 10,
+                    "title": "Test Webhook Replay Timestamp",
+                    "raw_summary": "Payload uji timestamp HMAC.",
+                }
+            ).encode("utf-8")
+
+            stale_ts = str(int(time.time()) - 900)
+            stale_sig = self.compute_hmac(f"{stale_ts}.".encode("utf-8") + payload, TEST_HMAC_SECRET)
+            stale_res = client.post(
+                "/api/v1/ingest/alert",
+                content=payload,
+                headers={"X-Webhook-Timestamp": stale_ts, "X-Webhook-Signature": stale_sig},
+            )
+            self.assertEqual(stale_res.status_code, 401)
+
+            fresh_ts = str(int(time.time()))
+            fresh_sig = self.compute_hmac(f"{fresh_ts}.".encode("utf-8") + payload, TEST_HMAC_SECRET)
+            fresh_res = client.post(
+                "/api/v1/ingest/alert",
+                content=payload,
+                headers={"X-Webhook-Timestamp": fresh_ts, "X-Webhook-Signature": fresh_sig},
+            )
+            self.assertEqual(fresh_res.status_code, 202)
+
+    def test_10_yaml_workflows_and_enrichment(self) -> None:
+        with self.TestClient(self.app) as client:
+            self._login(client, "supervisor@transcosmos.local")
+            client.post("/api/v1/simulator/reset")
+
+            wf_res = client.get("/api/v1/workflows")
+            self.assertEqual(wf_res.status_code, 200)
+            wf_ids = [w["id"] for w in wf_res.json()["workflows"]]
+            self.assertIn("wf-soc-bruteforce-enrich", wf_ids)
+            self.assertIn("wf-noc-perf-diagnostics", wf_ids)
+            self.assertIn("wf-compliance-drift-remediation", wf_ids)
+
+            c6 = client.post("/api/v1/simulator/run/case6_full_v3_workflows_mute_ledger")
+            self.assertEqual(c6.status_code, 200)
+            metrics = c6.json()["metrics"]
+            self.assertEqual(metrics["muted_action"], "SUPPRESSED_BY_MAINTENANCE")
+
+            # Verify SOC ticket received Threat Intel (96/100) & Historical Recall, plus NOC VoIP Read-Only Diagnostics
+            tickets = client.get("/api/v1/tickets").json()
+            soc_t = [t for t in tickets if t["ticket_code"] == metrics["soc_ticket"]][0]
+            soc_enr = json.loads(soc_t["enrichment_json"])
+            self.assertEqual(soc_enr["threat_intel"]["abuse_score"], 96)
+            self.assertIsNotNone(soc_enr["historical_guidance"])
+
+            noc_t = [t for t in tickets if t["ticket_code"] == metrics["noc_ticket"]][0]
+            noc_enr = json.loads(noc_t["enrichment_json"])
+            self.assertEqual(noc_enr["noc_diagnostics"]["mode"], "READ_ONLY_SAFE")
+
+            # Verify YAML Playbook auto-proposed a guardrail for malicious IP 198.51.100.77
+            guardrails = client.get("/api/v1/guardrails").json()
+            self.assertTrue(
+                any(g["target"] == "198.51.100.77" and "yaml-workflow" in g["requested_by"] for g in guardrails)
+            )
+
+    def test_11_maintenance_mute_window_and_rbac(self) -> None:
+        with self.TestClient(self.app) as spv, self.TestClient(self.app) as l1, self.TestClient(self.app) as hq:
+            self._login(spv, "supervisor@transcosmos.local")
+            self._login(l1, "l1.operator@transcosmos.local")
+            self._login(hq, "hq.operator@transcosmos.local")
+
+            # L1 cannot create Maintenance Window -> 403
+            l1_mw = l1.post(
+                "/api/v1/ops/maintenance",
+                json={"site_code": "SEMARANG", "target_scope": "vdi-agent-042", "reason": "L1 unauthorized", "duration_minutes": 30},
+            )
+            self.assertEqual(l1_mw.status_code, 403)
+
+            # Cross-site HQ user cannot create Maintenance Window for SEMARANG -> 403 (even if role were SPV, L1 check fires first -> 403)
+            hq_mw = hq.post(
+                "/api/v1/ops/maintenance",
+                json={"site_code": "SEMARANG", "target_scope": "vdi-agent-042", "reason": "Cross site attempt", "duration_minutes": 30},
+            )
+            self.assertEqual(hq_mw.status_code, 403)
+
+            # Supervisor creates active Mute Window for vdi-agent-042 -> webhook alert muted cleanly
+            created = spv.post(
+                "/api/v1/ops/maintenance",
+                json={"site_code": "SEMARANG", "target_scope": "vdi-agent-042", "reason": "Patching Endpoint VDI", "duration_minutes": 30},
+            )
+            self.assertEqual(created.status_code, 201)
+            win_id = created.json()["id"]
+
+            muted_payload = json.dumps(
+                {
+                    "external_id": "WH-MUTE-1",
+                    "source_type": "NOC",
+                    "source_tool": "Zabbix",
+                    "site_code": "SEMARANG",
+                    "host": "vdi-agent-042",
+                    "rule_id": "ZABBIX-CPU-95",
+                    "rule_level": 9,
+                    "title": "CPU Spike during VDI Maintenance",
+                    "raw_summary": "Should be suppressed by active maintenance window",
+                }
+            ).encode("utf-8")
+            sig = self.compute_hmac(muted_payload, TEST_HMAC_SECRET)
+            wh = spv.post("/api/v1/ingest/alert", content=muted_payload, headers={"X-Webhook-Signature": sig})
+            self.assertEqual(wh.status_code, 202)
+            self.assertEqual(wh.json()["action"], "SUPPRESSED_BY_MAINTENANCE")
+
+            # Stop maintenance window cleanly -> L1 rejected 403, Supervisor succeeds 200
+            self.assertEqual(l1.delete(f"/api/v1/ops/maintenance/{win_id}").status_code, 403)
+            stopped = spv.delete(f"/api/v1/ops/maintenance/{win_id}")
+            self.assertEqual(stopped.status_code, 200)
+            self.assertFalse(stopped.json()["is_active"])
+
+    def test_12_append_only_ledger_chain_and_recall(self) -> None:
+        with self.TestClient(self.app) as spv, self.TestClient(self.app) as hq:
+            self._login(spv, "supervisor@transcosmos.local")
+            self._login(hq, "hq.operator@transcosmos.local")
+
+            smg_tickets = spv.get("/api/v1/tickets").json()
+            target_ticket = smg_tickets[0]
+
+            # Cross-site HQ user cannot append RCA to SEMARANG ticket -> 403
+            hq_post = hq.post(
+                "/api/v1/ledger",
+                json={
+                    "ticket_id": target_ticket["id"],
+                    "root_cause_5whys": "Cross site IDOR probe",
+                    "resolution_action": "Should fail 403",
+                    "preventive_capa": "Site isolation",
+                },
+            )
+            self.assertEqual(hq_post.status_code, 403)
+
+            # Supervisor appends valid RCA 5 Whys -> verify SHA-256 hash chain passes
+            appended = spv.post(
+                "/api/v1/ledger",
+                json={
+                    "ticket_id": target_ticket["id"],
+                    "root_cause_5whys": "Traffic backup meluap ke antrean VoIP VLAN-30 saat jam operasi.",
+                    "resolution_action": "Pindahkan job backup ke 01:00 WIB dan aktifkan QoS DSCP EF.",
+                    "preventive_capa": "Rate-limit sinkronisasi non-bisnis pada FortiGate.",
+                },
+            )
+            self.assertEqual(appended.status_code, 201)
+            self.assertTrue(len(appended.json()["entry_hash"]) == 64)
+
+            verify = spv.get("/api/v1/ledger/verify-chain")
+            self.assertEqual(verify.status_code, 200)
+            self.assertTrue(verify.json()["valid"])
+            self.assertGreaterEqual(verify.json()["entries_checked"], 2)
+
+    def test_13_csrf_double_submit_and_hsts_and_public_config(self) -> None:
+        with self.TestClient(self.app) as client:
+            cfg = client.get("/api/v1/system/public-config")
+            self.assertEqual(cfg.status_code, 200)
+            self.assertTrue(cfg.json()["demo_mode"])
+            self.assertEqual(cfg.json()["csrf_header"], "X-CSRF-Token")
+
+            self._login(client, "supervisor@transcosmos.local")
+            saved_csrf = client.headers.pop("X-CSRF-Token", None)
+            try:
+                no_csrf = client.post("/api/v1/simulator/run/case1_alert_storm")
+                self.assertEqual(no_csrf.status_code, 403)
+                self.assertIn("CSRF", no_csrf.json()["error"])
+            finally:
+                if saved_csrf:
+                    client.headers["X-CSRF-Token"] = saved_csrf
+
+            with_csrf = client.post("/api/v1/simulator/run/case1_alert_storm")
+            self.assertEqual(with_csrf.status_code, 200)
+
+        # Verify HSTS and demo_mode=False when SNOC_APP_ENV=production & SNOC_SECURE_COOKIES=true
+        prev_env = os.environ.get("SNOC_APP_ENV")
+        prev_sec = os.environ.get("SNOC_SECURE_COOKIES")
+        try:
+            os.environ["SNOC_APP_ENV"] = "production"
+            os.environ["SNOC_SECURE_COOKIES"] = "true"
+            self.get_settings.cache_clear()
+            with self.TestClient(self.app) as prod_client:
+                h = prod_client.get("/api/v1/health")
+                self.assertEqual(h.status_code, 200)
+                self.assertIn("max-age=31536000", h.headers.get("strict-transport-security", ""))
+                pcfg = prod_client.get("/api/v1/system/public-config")
+                self.assertFalse(pcfg.json()["demo_mode"])
+                self.assertEqual(prod_client.get("/api/docs").status_code, 404)
+        finally:
+            if prev_env is None:
+                os.environ.pop("SNOC_APP_ENV", None)
+            else:
+                os.environ["SNOC_APP_ENV"] = prev_env
+            if prev_sec is None:
+                os.environ.pop("SNOC_SECURE_COOKIES", None)
+            else:
+                os.environ["SNOC_SECURE_COOKIES"] = prev_sec
+            self.get_settings.cache_clear()
+
+    def test_14_metrics_auth_and_per_source_webhook_hmac(self) -> None:
+        prev_tok = os.environ.get("SNOC_METRICS_TOKEN")
+        prev_map = os.environ.get("SNOC_WEBHOOK_SECRETS_JSON")
+        try:
+            os.environ["SNOC_METRICS_TOKEN"] = "prom-scrape-secret-token-2026"
+            os.environ["SNOC_WEBHOOK_SECRETS_JSON"] = json.dumps({"wazuh": "wazuh-only-hmac-secret-24ch"})
+            self.get_settings.cache_clear()
+
+            with self.TestClient(self.app) as client:
+                self.assertEqual(client.get("/metrics").status_code, 401)
+                self.assertEqual(
+                    client.get("/metrics", headers={"Authorization": "Bearer wrong-token"}).status_code,
+                    401,
+                )
+                ok_metrics = client.get("/metrics", headers={"Authorization": "Bearer prom-scrape-secret-token-2026"})
+                self.assertEqual(ok_metrics.status_code, 200)
+                self.assertIn("snoc_alerts_total", ok_metrics.text)
+
+                body = json.dumps(
+                    {
+                        "external_id": "WH-PERSRC-1",
+                        "source_type": "SOC",
+                        "source_tool": "Wazuh",
+                        "site_code": "SEMARANG",
+                        "host": "app-cx-smg-01",
+                        "rule_id": "WAZUH-5712",
+                        "rule_level": 10,
+                        "title": "Per-source HMAC check",
+                        "raw_summary": "Wazuh source secret verification",
+                    }
+                ).encode("utf-8")
+
+                wrong_secret_sig = self.compute_hmac(body, TEST_HMAC_SECRET)
+                rej = client.post(
+                    "/api/v1/ingest/alert",
+                    content=body,
+                    headers={"X-Webhook-Source": "wazuh", "X-Webhook-Signature": wrong_secret_sig},
+                )
+                self.assertEqual(rej.status_code, 401)
+
+                wazuh_sig = self.compute_hmac(body, "wazuh-only-hmac-secret-24ch")
+                acc = client.post(
+                    "/api/v1/ingest/alert",
+                    content=body,
+                    headers={"X-Webhook-Source": "wazuh", "X-Webhook-Signature": wazuh_sig},
+                )
+                self.assertEqual(acc.status_code, 202)
+        finally:
+            if prev_tok is None:
+                os.environ.pop("SNOC_METRICS_TOKEN", None)
+            else:
+                os.environ["SNOC_METRICS_TOKEN"] = prev_tok
+            if prev_map is None:
+                os.environ.pop("SNOC_WEBHOOK_SECRETS_JSON", None)
+            else:
+                os.environ["SNOC_WEBHOOK_SECRETS_JSON"] = prev_map
+            self.get_settings.cache_clear()
+
+    def test_15_ssrf_internal_connector_allowlist_and_vendor_adapters(self) -> None:
+        from unittest.mock import MagicMock, patch
+
+        from backend.adapters.connectors import (
+            FortiGateContainmentAdapter,
+            GlpiAdapter,
+            build_chatops_payload,
+        )
+        from backend.database import SessionLocal
+
+        # Private IP blocked by default, allowed ONLY when explicitly allowlisted; metadata ALWAYS blocked
+        with self.assertRaises(self.HTTPException):
+            self.validate_outbound_url("https://10.10.20.5/apirest.php", allow_http_dev=False)
+
+        safe_internal = self.validate_outbound_url(
+            "https://10.10.20.5/apirest.php",
+            allow_http_dev=False,
+            allowed_internal_hosts={"10.10.20.5"},
+        )
+        self.assertEqual(safe_internal, "https://10.10.20.5/apirest.php")
+
+        with self.assertRaises(self.HTTPException):
+            self.validate_outbound_url(
+                "https://169.254.169.254/latest/meta-data/",
+                allow_http_dev=False,
+                allowed_internal_hosts={"169.254.169.254"},
+            )
+
+        teams_card = build_chatops_payload("TEAMS", "#snoc", "SEMARANG", "P1", "Critical Alert", "Detail")
+        self.assertEqual(teams_card["@type"], "MessageCard")
+        slack_card = build_chatops_payload("SLACK", "#snoc", "SEMARANG", "P1", "Critical Alert", "Detail")
+        self.assertEqual(slack_card["blocks"][0]["type"], "header")
+
+        env_backup = {
+            k: os.environ.get(k)
+            for k in [
+                "SNOC_EXECUTION_MODE",
+                "SNOC_ALLOWED_CONNECTOR_HOSTS",
+                "SNOC_GLPI_API_URL",
+                "SNOC_GLPI_APP_TOKEN",
+                "SNOC_GLPI_USER_TOKEN",
+                "SNOC_FORTIGATE_API_URL",
+                "SNOC_FORTIGATE_API_TOKEN",
+            ]
+        }
+        try:
+            os.environ["SNOC_EXECUTION_MODE"] = "LIVE"
+            os.environ["SNOC_ALLOWED_CONNECTOR_HOSTS"] = "10.10.20.5,10.10.20.6"
+            os.environ["SNOC_GLPI_API_URL"] = "https://10.10.20.5/apirest.php"
+            os.environ["SNOC_GLPI_APP_TOKEN"] = "glpi-app-tok"
+            os.environ["SNOC_GLPI_USER_TOKEN"] = "glpi-user-tok"
+            os.environ["SNOC_FORTIGATE_API_URL"] = "https://10.10.20.6"
+            os.environ["SNOC_FORTIGATE_API_TOKEN"] = "fgt-bearer-tok"
+            self.get_settings.cache_clear()
+
+            mock_http = MagicMock()
+            mock_http.__enter__.return_value = mock_http
+
+            resp_init = MagicMock(status_code=200)
+            resp_init.json.return_value = {"session_token": "sess-xyz"}
+            resp_ok = MagicMock(status_code=200)
+            mock_http.get.side_effect = [resp_init, resp_ok]
+            mock_http.post.return_value = resp_ok
+
+            db = SessionLocal()
+            try:
+                with patch("backend.adapters.connectors.httpx.Client", return_value=mock_http):
+                    glpi_res = GlpiAdapter.sync_ticket(
+                        db, "SEMARANG", {"ticket_code": "INC-2026-9001", "title": "GLPI Live Test", "severity": "P1"}
+                    )
+                    self.assertEqual(glpi_res, "LIVE_SYNCED")
+                    self.assertTrue(any("/initSession" in str(c.args[0]) for c in mock_http.get.call_args_list))
+                    self.assertTrue(any("/Ticket" in str(c.args[0]) for c in mock_http.post.call_args_list))
+
+                    mock_http.post.reset_mock()
+                    fgt_res = FortiGateContainmentAdapter.dispatch(
+                        db, "SEMARANG", "BLOCK_IP_FORTIGATE", "198.51.100.77", "EXECUTE", 4
+                    )
+                    self.assertEqual(fgt_res, "LIVE_EXECUTED")
+                    post_urls = [str(c.args[0]) for c in mock_http.post.call_args_list]
+                    self.assertTrue(any("/api/v2/cmdb/firewall/address" in u for u in post_urls))
+                    self.assertTrue(any("/api/v2/cmdb/firewall/addrgrp/" in u for u in post_urls))
+            finally:
+                db.close()
+        finally:
+            for k, v in env_backup.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+            self.get_settings.cache_clear()
+
+    def test_16_password_change_mfa_totp_and_user_management(self) -> None:
+        from backend.security import compute_totp
+
+        with self.TestClient(self.app) as mgr, self.TestClient(self.app) as l1:
+            self._login(mgr, "manager@transcosmos.local")
+            self._login(l1, "l1.operator@transcosmos.local")
+
+            # L1 cannot create users -> 403
+            denied = l1.post(
+                "/api/v1/auth/users",
+                json={
+                    "email": "unauth.create@transcosmos.local",
+                    "full_name": "Unauthorized",
+                    "password": "StrongUser!2026",
+                    "role": "L1_OPERATOR",
+                    "site_code": "SEMARANG",
+                },
+            )
+            self.assertEqual(denied.status_code, 403)
+
+            # Weak password rejected 422
+            weak = mgr.post(
+                "/api/v1/auth/users",
+                json={
+                    "email": "op.baru@transcosmos.local",
+                    "full_name": "Operator Baru",
+                    "password": "weakpass12",
+                    "role": "L1_OPERATOR",
+                    "site_code": "SEMARANG",
+                },
+            )
+            self.assertEqual(weak.status_code, 422)
+
+            # Manager creates user cleanly
+            created = mgr.post(
+                "/api/v1/auth/users",
+                json={
+                    "email": "op.baru@transcosmos.local",
+                    "full_name": "Operator Baru",
+                    "password": "StrongUser!2026",
+                    "role": "L1_OPERATOR",
+                    "site_code": "SEMARANG",
+                },
+            )
+            self.assertEqual(created.status_code, 201)
+            new_uid = created.json()["id"]
+
+        with self.TestClient(self.app) as uclient:
+            self._login(uclient, "op.baru@transcosmos.local", password="StrongUser!2026")
+            cp = uclient.post(
+                "/api/v1/auth/change-password",
+                json={"current_password": "StrongUser!2026", "new_password": "EvenStronger#2026"},
+            )
+            self.assertEqual(cp.status_code, 200)
+
+            # Setup and enable TOTP MFA
+            mfa_init = uclient.post("/api/v1/auth/mfa/setup")
+            self.assertEqual(mfa_init.status_code, 200)
+            secret = mfa_init.json()["secret"]
+            valid_code = compute_totp(secret)
+            en = uclient.post("/api/v1/auth/mfa/enable", json={"totp_code": valid_code})
+            self.assertEqual(en.status_code, 200)
+            self.assertTrue(en.json()["mfa_enabled"])
+
+        # Login without TOTP rejected 401; with valid TOTP succeeds 200
+        with self.TestClient(self.app) as mfa_client:
+            missing_totp = mfa_client.post(
+                "/api/v1/auth/login",
+                json={"email": "op.baru@transcosmos.local", "password": "EvenStronger#2026"},
+            )
+            self.assertEqual(missing_totp.status_code, 401)
+            self.assertIn("MFA", missing_totp.json()["error"])
+
+            ok_login = self._login(
+                mfa_client,
+                "op.baru@transcosmos.local",
+                password="EvenStronger#2026",
+                totp_code=compute_totp(secret),
+            )
+            self.assertTrue(ok_login["user"]["mfa_enabled"])
+
+        # Manager deactivates created user -> login rejected
+        with self.TestClient(self.app) as mgr2:
+            self._login(mgr2, "manager@transcosmos.local")
+            deact = mgr2.patch(f"/api/v1/auth/users/{new_uid}", json={"is_active": False})
+            self.assertEqual(deact.status_code, 200)
+            self.assertFalse(deact.json()["is_active"])
+
+    def test_17_atomic_ticket_counter_and_distributed_lock_and_redis_rate_limiter(self) -> None:
+        from backend.database import SessionLocal
+        from backend.distributed import DistributedLock, RedisBackedRateLimiter, set_redis_client_for_test
+        from backend.repositories.snoc_repo import SnocRepository
+
+        # Atomic TicketCounter uniqueness check
+        db = SessionLocal()
+        try:
+            repo = SnocRepository(db)
+            c1 = repo.next_ticket_code()
+            c2 = repo.next_ticket_code()
+            self.assertNotEqual(c1, c2)
+            db.commit()
+        finally:
+            db.close()
+
+        # In-process mock Redis verifying RedisBackedRateLimiter + DistributedLock
+        class _FakePipeline:
+            def __init__(self, store: dict) -> None:
+                self.store = store
+                self.ops: list = []
+
+            def zremrangebyscore(self, key: str, _min: float, cutoff: float):
+                self.ops.append(("zremrangebyscore", key, cutoff))
+
+            def zcard(self, key: str):
+                self.ops.append(("zcard", key))
+
+            def zadd(self, key: str, mapping: dict):
+                self.ops.append(("zadd", key, mapping))
+
+            def expire(self, key: str, ttl: int):
+                self.ops.append(("expire", key, ttl))
+
+            def execute(self):
+                results = []
+                for op in self.ops:
+                    kind = op[0]
+                    key = op[1]
+                    if kind == "zremrangebyscore":
+                        zset = self.store.setdefault(key, {})
+                        for m in [k for k, sc in zset.items() if sc <= op[2]]:
+                            del zset[m]
+                        results.append(0)
+                    elif kind == "zcard":
+                        results.append(len(self.store.get(key, {})))
+                    elif kind == "zadd":
+                        zset = self.store.setdefault(key, {})
+                        zset.update(op[2])
+                        results.append(1)
+                    elif kind == "expire":
+                        results.append(True)
+                return results
+
+        class _FakeRedis:
+            def __init__(self) -> None:
+                self.kv: dict[str, str] = {}
+                self.zsets: dict[str, dict] = {}
+
+            def pipeline(self):
+                return _FakePipeline(self.zsets)
+
+            def zrem(self, key: str, member: str):
+                self.zsets.get(key, {}).pop(member, None)
+
+            def set(self, key: str, val: str, nx: bool = False, ex: int = 10):
+                if nx and key in self.kv:
+                    return False
+                self.kv[key] = val
+                return True
+
+            def get(self, key: str):
+                return self.kv.get(key)
+
+            def delete(self, key: str):
+                self.kv.pop(key, None)
+
+        fake_redis = _FakeRedis()
+        set_redis_client_for_test(fake_redis)
+        try:
+            rl = RedisBackedRateLimiter("test:rl:")
+            rl.check("user1", limit=2, window_seconds=60)
+            rl.check("user1", limit=2, window_seconds=60)
+            with self.assertRaises(self.HTTPException) as ctx:
+                rl.check("user1", limit=2, window_seconds=60)
+            self.assertEqual(ctx.exception.status_code, 429)
+
+            with DistributedLock("test:lock", ttl_seconds=30) as l1:
+                self.assertTrue(l1.acquired)
+                with DistributedLock("test:lock", ttl_seconds=30) as l2:
+                    self.assertFalse(l2.acquired)
+            with DistributedLock("test:lock", ttl_seconds=30) as l3:
+                self.assertTrue(l3.acquired)
+        finally:
+            set_redis_client_for_test(None)
+
+    def test_18_cli_admin_bootstrap_and_worker_once(self) -> None:
+        from backend.cli import main as cli_main
+        from backend.worker import main as worker_main
+
+        rc_create = cli_main(
+            [
+                "create-admin",
+                "--email",
+                "cli.admin@transcosmos.local",
+                "--name",
+                "CLI Bootstrap Admin",
+                "--password",
+                "CliAdminStrong!2026",
+                "--role",
+                "MANAGER",
+                "--site",
+                "ALL",
+            ]
+        )
+        self.assertEqual(rc_create, 0)
+
+        rc_cfg = cli_main(["check-config"])
+        self.assertEqual(rc_cfg, 0)
+
+        rc_worker = worker_main(["--once"])
+        self.assertEqual(rc_worker, 0)
+
+    def test_19_universal_webhooks_alertmanager_grafana_sentinel_k8s_trivy(self) -> None:
+        with self.TestClient(self.app) as client:
+            providers_and_payloads = [
+                (
+                    "alertmanager",
+                    {
+                        "alerts": [
+                            {
+                                "fingerprint": "am-fp-001",
+                                "status": "firing",
+                                "labels": {"alertname": "HighDbLatency", "instance": "db-cx-smg-02:9187", "severity": "critical", "site_code": "SEMARANG"},
+                                "annotations": {"summary": "Query latency PostgreSQL > 2500ms", "description": "Lock contention pada db-cx-smg-02"},
+                            }
+                        ]
+                    },
+                    "snoc_alerts",
+                ),
+                (
+                    "grafana",
+                    {
+                        "alerts": [
+                            {
+                                "fingerprint": "gf-fp-002",
+                                "title": "API Error Rate > 5% (5xx)",
+                                "labels": {"host": "app-cx-smg-01", "severity": "high", "site_code": "SEMARANG"},
+                                "annotations": {"description": "HTTP 502 meningkat pada gateway"},
+                            }
+                        ]
+                    },
+                    "snoc_alerts",
+                ),
+                (
+                    "sentinel",
+                    {
+                        "SystemAlertId": "sent-991",
+                        "AlertDisplayName": "Suspicious Cloud IAM Role Assumption",
+                        "CompromisedEntity": "app-hq-01",
+                        "Severity": "Critical",
+                        "site_code": "HQ_JAKARTA",
+                        "AttackerIP": "198.51.100.88",
+                    },
+                    "snoc_alerts",
+                ),
+                (
+                    "kubernetes",
+                    {
+                        "uid": "k8s-pod-err-1",
+                        "namespace": "snoc-prod",
+                        "pod": "snoc-flow-api-7d9",
+                        "reason": "CrashLoopBackOff",
+                        "severity": "high",
+                        "site_code": "SEMARANG",
+                    },
+                    "snoc_alerts",
+                ),
+                (
+                    "trivy",
+                    {
+                        "ArtifactName": "app-cx-smg-01",
+                        "site_code": "SEMARANG",
+                        "Results": [
+                            {
+                                "Target": "python-image",
+                                "Vulnerabilities": [
+                                    {
+                                        "VulnerabilityID": "CVE-2026-8801",
+                                        "PkgName": "cryptography",
+                                        "InstalledVersion": "42.0.0",
+                                        "FixedVersion": "43.0.1",
+                                        "Severity": "CRITICAL",
+                                        "CVSSScore": 9.4,
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                    "vulnerability_findings",
+                ),
+            ]
+
+            for prov, payload, expected_kind in providers_and_payloads:
+                raw = json.dumps(payload).encode("utf-8")
+                unauth = client.post(f"/api/v1/ingest/universal/{prov}", content=raw)
+                self.assertEqual(unauth.status_code, 401)
+                sig = self.compute_hmac(raw, TEST_HMAC_SECRET)
+                ok = client.post(
+                    f"/api/v1/ingest/universal/{prov}",
+                    content=raw,
+                    headers={"X-Webhook-Signature": sig},
+                )
+                self.assertEqual(ok.status_code, 202, ok.text)
+                self.assertEqual(ok.json()["kind"], expected_kind)
+
+            bad_prov = json.dumps({"a": 1}).encode("utf-8")
+            bad_sig = self.compute_hmac(bad_prov, TEST_HMAC_SECRET)
+            self.assertEqual(
+                client.post(
+                    "/api/v1/ingest/universal/unknown_tool",
+                    content=bad_prov,
+                    headers={"X-Webhook-Signature": bad_sig},
+                ).status_code,
+                404,
+            )
+
+    def test_20_synthetic_monitors_ssrf_and_probe_alerting(self) -> None:
+        with self.TestClient(self.app) as spv:
+            self._login(spv, "supervisor@transcosmos.local")
+
+            # SSRF check: unlisted private IP & metadata must be rejected 400
+            ssrf_meta = spv.post(
+                "/api/v1/monitors",
+                json={
+                    "name": "Bad Metadata Probe",
+                    "site_code": "SEMARANG",
+                    "target_type": "HTTP",
+                    "target_endpoint": "https://169.254.169.254/latest/meta-data/",
+                    "host": "app-cx-smg-01",
+                },
+            )
+            self.assertEqual(ssrf_meta.status_code, 400)
+
+            ssrf_priv = spv.post(
+                "/api/v1/monitors",
+                json={
+                    "name": "Unlisted Internal",
+                    "site_code": "SEMARANG",
+                    "target_type": "HTTP",
+                    "target_endpoint": "https://10.99.99.99/health",
+                    "host": "app-cx-smg-01",
+                },
+            )
+            self.assertEqual(ssrf_priv.status_code, 400)
+
+            # Explicit allowlist permits approved internal appliance HTTPS monitor
+            prev_allow = os.environ.get("SNOC_ALLOWED_CONNECTOR_HOSTS")
+            try:
+                os.environ["SNOC_ALLOWED_CONNECTOR_HOSTS"] = "10.40.1.99"
+                self.get_settings.cache_clear()
+                created = spv.post(
+                    "/api/v1/monitors",
+                    json={
+                        "name": "CRM Billing API Semarang",
+                        "site_code": "SEMARANG",
+                        "target_type": "HTTP",
+                        "target_endpoint": "https://10.40.1.99/api/health",
+                        "host": "app-cx-smg-01",
+                    },
+                )
+                self.assertEqual(created.status_code, 201, created.text)
+                mon_id = created.json()["id"]
+
+                run_fail = spv.post(f"/api/v1/monitors/run?simulate_failure_id={mon_id}")
+                self.assertEqual(run_fail.status_code, 200)
+                self.assertGreaterEqual(run_fail.json()["failures_detected"], 1)
+                self.assertGreaterEqual(len(run_fail.json()["tickets_triggered"]), 1)
+            finally:
+                if prev_allow is None:
+                    os.environ.pop("SNOC_ALLOWED_CONNECTOR_HOSTS", None)
+                else:
+                    os.environ["SNOC_ALLOWED_CONNECTOR_HOSTS"] = prev_allow
+                self.get_settings.cache_clear()
+
+    def test_21_vulnerability_lifecycle_manager_risk_accept_and_sla_watchdog(self) -> None:
+        with self.TestClient(self.app) as spv, self.TestClient(self.app) as mgr:
+            self._login(spv, "supervisor@transcosmos.local")
+            self._login(mgr, "manager@transcosmos.local")
+
+            # Supervisor ingests HIGH CVE + deduplicates identical CVE
+            v1 = spv.post(
+                "/api/v1/vulnerabilities",
+                json={
+                    "cve_id": "CVE-2026-4410",
+                    "site_code": "SEMARANG",
+                    "asset_host": "app-cx-smg-01",
+                    "scanner_source": "OPENVAS",
+                    "target_layer": "APPLICATION",
+                    "package_or_resource": "nginx@1.24",
+                    "severity": "HIGH",
+                    "cvss_score": 8.2,
+                },
+            )
+            self.assertEqual(v1.status_code, 201)
+            vid = v1.json()["id"]
+
+            # Supervisor CANNOT approve RISK_ACCEPTED -> 403
+            denied_ra = spv.patch(
+                f"/api/v1/vulnerabilities/{vid}",
+                json={"status": "RISK_ACCEPTED", "remediation_note": "Supervisor attempt"},
+            )
+            self.assertEqual(denied_ra.status_code, 403)
+
+            # Manager CAN approve RISK_ACCEPTED -> 200 with risk_approved_by recorded
+            ok_ra = mgr.patch(
+                f"/api/v1/vulnerabilities/{vid}",
+                json={"status": "RISK_ACCEPTED", "remediation_note": "WAF virtual patch aktif sampai weekend"},
+            )
+            self.assertEqual(ok_ra.status_code, 200)
+            self.assertEqual(ok_ra.json()["risk_approved_by"], "manager@transcosmos.local")
+
+            # Manager closes CVE
+            closed = mgr.patch(
+                f"/api/v1/vulnerabilities/{vid}",
+                json={"status": "VERIFIED_CLOSED", "remediation_note": "Upgraded to 1.27"},
+            )
+            self.assertEqual(closed.status_code, 200)
+            self.assertIsNotNone(closed.json()["closed_at"])
+
+    def test_22_mtta_mttr_ola_capa_roster_and_case7_simulator(self) -> None:
+        with self.TestClient(self.app) as spv:
+            self._login(spv, "supervisor@transcosmos.local")
+            c7 = spv.post("/api/v1/simulator/run/case7_v4_fullstack_vm_devsecops")
+            self.assertEqual(c7.status_code, 200, c7.text)
+            self.assertGreaterEqual(c7.json()["metrics"]["vuln_sla_escalated"], 1)
+            capa_id = c7.json()["metrics"]["capa_id"]
+
+            # Close ISO 9001 CAPA action cleanly
+            closed_capa = spv.patch(
+                f"/api/v1/capa/{capa_id}",
+                json={"status": "CLOSED", "verification_evidence": "Trivy scan pipeline lulus 0 Critical CVE"},
+            )
+            self.assertEqual(closed_capa.status_code, 200)
+            self.assertEqual(closed_capa.json()["status"], "CLOSED")
+
+            # Shift Escalation Roster upsert & list
+            roster_up = spv.post(
+                "/api/v1/ops/roster",
+                json={
+                    "site_code": "SEMARANG",
+                    "shift_name": "MALAM",
+                    "l1_lead": "Tono (23:00-07:00)",
+                    "l2_specialist": "Bagus (SOC/Firewall L2)",
+                    "supervisor_oncall": "Eka Prasetyo",
+                    "escalation_channel": "#snoc-semarang-night",
+                },
+            )
+            self.assertEqual(roster_up.status_code, 201)
+            roster_list = spv.get("/api/v1/ops/roster").json()
+            self.assertGreaterEqual(len(roster_list), 3)
+
+            # Summary carries MTTD/MTTA/MTTR, SLA/OLA, monitors, vulns, capa
+            summary = spv.get("/api/v1/dashboard/summary").json()
+            for key in [
+                "mttd_minutes",
+                "mtta_minutes",
+                "mttr_minutes",
+                "sla_compliance_pct",
+                "ola_compliance_pct",
+                "monitors_total",
+                "vulns_open",
+                "capa_open",
+            ]:
+                self.assertIn(key, summary)
+
+            # Compliance report carries NIST CSF 2.0 + ISO 9001 CAPA sections
+            rep = spv.get("/api/v1/ops/compliance-report").json()
+            self.assertIn("NIST CSF 2.0", rep["markdown_report"])
+            self.assertIn("MTTD / MTTA / MTTR", rep["markdown_report"])
+            self.assertIn("ISO 9001 CAPA", rep["markdown_report"])
+
+
+if __name__ == "__main__":
+    unittest.main()

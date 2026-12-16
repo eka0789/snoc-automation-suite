@@ -1,0 +1,1540 @@
+(() => {
+  "use strict";
+
+  const DEMO_PASS_HINT = "SnocDemo!2026";
+  const TAB_META = {
+    overview: {
+      title: "Overview & Simulator Case Problem",
+      subtitle: "Pemantauan otomatis terpadu NOC + SOC untuk efisiensi operasional BPO 24/7",
+    },
+    tickets: {
+      title: "Tiket SNOC & Auto-Enrichment GLPI",
+      subtitle: "Tiket terdeduplikasi otomatis lengkap dengan Runbook, CMDB Owner & Korelasi Silang",
+    },
+    guardrails: {
+      title: "Guardrail Human-in-the-Loop & Allowlist",
+      subtitle: "Proteksi wajib sebelum blokir IP/isolasi EDR: Approval, Allowlist, TTL & 1-Click Rollback",
+    },
+    ops: {
+      title: "Kesehatan Agen, Hardening Drift & Handover Shift",
+      subtitle: "Pantau agen Wazuh/EDR, deviasi baseline CIS Ansible, dan konfirmasi tertulis antar-shift",
+    },
+    compliance: {
+      title: "Kepatuhan ISO/IEC 27001 & Audit Trail",
+      subtitle: "Bukti audit otomatis yang siap ditunjukkan saat tinjauan Manager, GM, atau Auditor Klien",
+    },
+    playbooks: {
+      title: "Declarative YAML Playbooks & Append-Only RCA Ledger",
+      subtitle: "Aturan orkestrasi NOC+SOC berbasis YAML (Keep/StackStorm) & memori keputusan 5 Whys berantai hash SHA-256",
+    },
+    fullstack: {
+      title: "Full-Stack Monitoring, Vulnerability Management & CAPA (v4.0)",
+      subtitle: "Synthetic App/DB/SSL/K8s Probing, CVE SLA Tracking (Trivy/Wazuh/Checkov), ISO 9001 CAPA & Roster 24/7",
+    },
+  };
+
+  const state = {
+    user: null,
+    activeTab: "overview",
+    siteFilter: "ALL",
+    tickets: [],
+    selectedTicketId: null,
+    lastFocusedBeforeDrawer: null,
+  };
+
+  const el = (id) => document.getElementById(id);
+
+  function getCookie(name) {
+    const prefix = `${encodeURIComponent(name)}=`;
+    for (const part of document.cookie.split(";")) {
+      const trimmed = part.trim();
+      if (trimmed.startsWith(prefix)) {
+        return decodeURIComponent(trimmed.slice(prefix.length));
+      }
+    }
+    return "";
+  }
+
+  function showToast(message, isError = false) {
+    const region = el("toast-region");
+    const toast = document.createElement("div");
+    toast.className = isError ? "toast toast-error" : "toast";
+    toast.textContent = message;
+    region.appendChild(toast);
+    window.setTimeout(() => {
+      toast.remove();
+    }, 4500);
+  }
+
+  function makeBadge(text, variant = "neutral") {
+    const span = document.createElement("span");
+    span.className = `badge badge-${variant}`;
+    span.textContent = text;
+    return span;
+  }
+
+  function severityVariant(sev) {
+    if (sev === "P1") return "danger";
+    if (sev === "P2") return "warn";
+    if (sev === "P3") return "info";
+    return "neutral";
+  }
+
+  function statusVariant(st) {
+    if (st === "RESOLVED" || st === "CONFIRMED" || st === "ONLINE" || st === "COMPLIANT" || st === "SUCCESS" || st === "APPROVED_EXECUTED" || st === "REPLAYED" || st === "SENT" || st === "DRY_RUN_LOGGED") {
+      return "success";
+    }
+    if (st === "PENDING_APPROVAL" || st === "PENDING_CONFIRMATION" || st === "ACKNOWLEDGED" || st === "MITIGATED" || st === "PENDING") {
+      return "warn";
+    }
+    if (st === "EXPIRED_AUTO_REVERTED") {
+      return "info";
+    }
+    if (st === "BLOCKED_BY_ALLOWLIST" || st === "OPEN" || st === "OFFLINE" || st === "DRIFT_DETECTED" || st === "DENIED" || st === "BLOCKED" || st === "FAILED_TO_DLQ") {
+      return "danger";
+    }
+    return "neutral";
+  }
+
+  async function apiFetch(path, options = {}, retryAuth = true) {
+    const method = (options.method || "GET").toUpperCase();
+    const csrfHeaders = {};
+    if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
+      const csrf = getCookie("snoc_csrf_token");
+      if (csrf) csrfHeaders["X-CSRF-Token"] = csrf;
+    }
+
+    const fetchOpts = {
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        ...csrfHeaders,
+        ...(options.headers || {}),
+      },
+      ...options,
+    };
+
+    const res = await fetch(path, fetchOpts);
+    if (res.status === 401 && retryAuth && !path.startsWith("/api/v1/auth/")) {
+      const refreshHeaders = {};
+      const csrf = getCookie("snoc_csrf_token");
+      if (csrf) refreshHeaders["X-CSRF-Token"] = csrf;
+      const refreshRes = await fetch("/api/v1/auth/refresh", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: refreshHeaders,
+      });
+      if (refreshRes.ok) {
+        return apiFetch(path, options, false);
+      }
+      handleSessionExpired();
+      throw new Error("Sesi berakhir, silakan masuk kembali.");
+    }
+
+    const contentType = res.headers.get("content-type") || "";
+    const payload = contentType.includes("application/json") ? await res.json() : await res.text();
+    if (!res.ok) {
+      const msg = typeof payload === "object" && payload && payload.error ? payload.error : `HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+    return payload;
+  }
+
+  function handleSessionExpired() {
+    state.user = null;
+    el("app-shell").classList.add("hidden");
+    el("login-view").classList.remove("hidden");
+    closeTicketDrawer();
+  }
+
+  function applyTheme(theme) {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem("snoc_theme", theme);
+    el("theme-toggle-btn").textContent = theme === "dark" ? "Mode Terang" : "Mode Gelap";
+  }
+
+  function switchTab(tabName) {
+    state.activeTab = tabName;
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+      const active = btn.dataset.tab === tabName;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    document.querySelectorAll(".tab-panel").forEach((panel) => {
+      panel.classList.toggle("hidden", panel.id !== `tab-${tabName}`);
+      panel.classList.toggle("active", panel.id === `tab-${tabName}`);
+    });
+    const meta = TAB_META[tabName] || TAB_META.overview;
+    el("page-title").textContent = meta.title;
+    el("page-subtitle").textContent = meta.subtitle;
+    closeMobileNav();
+  }
+
+  function openMobileNav() {
+    el("sidebar").classList.add("open");
+    el("mobile-nav-backdrop").classList.remove("hidden");
+  }
+
+  function closeMobileNav() {
+    el("sidebar").classList.remove("open");
+    el("mobile-nav-backdrop").classList.add("hidden");
+  }
+
+  function siteQueryParam() {
+    if (!state.user || state.user.site_code !== "ALL") return "";
+    return `?site=${encodeURIComponent(state.siteFilter)}`;
+  }
+
+  function renderSummary(summary) {
+    el("exec-mode-badge").textContent = `MODE: ${summary.execution_mode || "DRY_RUN"}`;
+    el("kpi-noise").textContent = `${summary.noise_reduction_pct}%`;
+    el("kpi-noise-sub").textContent = `${summary.deduplicated_alerts} dari ${summary.total_alerts} alert dikompresi`;
+
+    el("kpi-p1p2").textContent = String(summary.active_p1_p2);
+    el("kpi-p1p2-sub").textContent = `${summary.correlated_snoc_incidents} SNOC • ${summary.sla_breached_count || 0} SLA breach`;
+
+    el("kpi-guardrail").textContent = String(summary.pending_guardrails);
+    el("kpi-guardrail-sub").textContent = `${summary.blocked_allowlist_saves} allowlist save • ${summary.dlq_pending_count || 0} DLQ`;
+
+    el("kpi-audit").textContent = `${summary.audit_readiness_pct}%`;
+    el("kpi-audit-sub").textContent = `${summary.online_agents}/${summary.total_assets} agen online • handover ${summary.handover_compliance_pct}%`;
+
+    el("nav-badge-tickets").textContent = String(summary.open_tickets);
+    el("nav-badge-guardrails").textContent = String(summary.pending_guardrails);
+    el("nav-badge-vulns").textContent = String(summary.vulns_critical_high || 0);
+
+    el("kpi-mtta-mttr").textContent = `${summary.mtta_minutes || 0} / ${summary.mttr_minutes || 0}`;
+    el("kpi-mtta-mttr-sub").textContent = `MTTD ${summary.mttd_minutes || 0} mnt • OLA ${summary.ola_compliance_pct || 100}%`;
+
+    el("kpi-sla-pct").textContent = `${summary.sla_compliance_pct || 100}%`;
+    el("kpi-sla-sub").textContent = `${summary.sla_breached_count || 0} tiket melewati SLA`;
+
+    el("kpi-monitors").textContent = `${summary.monitors_healthy || 0}/${summary.monitors_total || 0}`;
+    el("kpi-monitors-sub").textContent = `${summary.monitors_down || 0} target down/degraded`;
+
+    el("kpi-vulns-capa").textContent = `${summary.vulns_critical_high || 0} / ${summary.capa_open || 0}`;
+    el("kpi-vulns-capa-sub").textContent = `${summary.capa_overdue || 0} CAPA overdue • ${summary.vulns_sla_breached || 0} CVE lewat SLA`;
+  }
+
+  function renderTickets(tickets) {
+    state.tickets = tickets;
+    const tbody = el("tickets-tbody");
+    tbody.replaceChildren();
+
+    const emptyEl = el("tickets-empty");
+    const wrapEl = el("tickets-table-wrap");
+    if (!tickets.length) {
+      emptyEl.classList.remove("hidden");
+      wrapEl.classList.add("hidden");
+      return;
+    }
+    emptyEl.classList.add("hidden");
+    wrapEl.classList.remove("hidden");
+
+    for (const ticket of tickets) {
+      const tr = document.createElement("tr");
+
+      const tdCode = document.createElement("td");
+      tdCode.className = "tabular";
+      const codeStrong = document.createElement("strong");
+      codeStrong.textContent = ticket.ticket_code;
+      const siteSub = document.createElement("span");
+      siteSub.className = "cell-sub";
+      siteSub.textContent = ticket.site_code;
+      tdCode.append(codeStrong, siteSub);
+
+      const tdCat = document.createElement("td");
+      tdCat.appendChild(makeBadge(ticket.category, ticket.category === "SNOC_CORRELATED" ? "danger" : "info"));
+
+      const tdSev = document.createElement("td");
+      tdSev.appendChild(makeBadge(ticket.severity, severityVariant(ticket.severity)));
+
+      const tdHost = document.createElement("td");
+      const hostStrong = document.createElement("strong");
+      hostStrong.textContent = ticket.host;
+      const vlanSub = document.createElement("span");
+      vlanSub.className = "cell-sub";
+      vlanSub.textContent = ticket.client_vlan;
+      tdHost.append(hostStrong, vlanSub);
+
+      const tdTitle = document.createElement("td");
+      const titleText = document.createElement("span");
+      titleText.textContent = ticket.title;
+      const rbSub = document.createElement("span");
+      rbSub.className = "cell-sub";
+      rbSub.textContent = `${ticket.runbook_ref} • Owner: ${ticket.asset_owner}`;
+      tdTitle.append(titleText, rbSub);
+
+      const tdCount = document.createElement("td");
+      tdCount.className = "tabular";
+      tdCount.textContent = `${ticket.event_count} event`;
+
+      const tdStatus = document.createElement("td");
+      tdStatus.appendChild(makeBadge(ticket.status, statusVariant(ticket.status)));
+      if (ticket.sla_breached) {
+        const slaGap = document.createElement("span");
+        slaGap.className = "cell-sub";
+        slaGap.appendChild(makeBadge("SLA BREACHED", "danger"));
+        tdStatus.appendChild(slaGap);
+      }
+
+      const tdAct = document.createElement("td");
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "btn btn-secondary btn-sm";
+      openBtn.textContent = "Detail";
+      openBtn.addEventListener("click", () => openTicketDrawer(ticket.id));
+      tdAct.appendChild(openBtn);
+
+      tr.append(tdCode, tdCat, tdSev, tdHost, tdTitle, tdCount, tdStatus, tdAct);
+      tbody.appendChild(tr);
+    }
+  }
+
+  function renderGuardrails(actions, allowlist) {
+    const tbody = el("guardrails-tbody");
+    tbody.replaceChildren();
+    const emptyEl = el("guardrails-empty");
+    const wrapEl = el("guardrails-table-wrap");
+
+    if (!actions.length) {
+      emptyEl.classList.remove("hidden");
+      wrapEl.classList.add("hidden");
+    } else {
+      emptyEl.classList.add("hidden");
+      wrapEl.classList.remove("hidden");
+      const canDecide = state.user && (state.user.role === "SUPERVISOR" || state.user.role === "MANAGER");
+
+      for (const item of actions) {
+        const tr = document.createElement("tr");
+
+        const tdTarget = document.createElement("td");
+        const actStrong = document.createElement("strong");
+        actStrong.textContent = item.target;
+        const typeSub = document.createElement("span");
+        typeSub.className = "cell-sub";
+        typeSub.textContent = `${item.action_type} — ${item.reason}`;
+        tdTarget.append(actStrong, typeSub);
+
+        const tdSite = document.createElement("td");
+        tdSite.textContent = item.site_code;
+
+        const tdTtl = document.createElement("td");
+        tdTtl.className = "tabular";
+        tdTtl.textContent = `${item.ttl_hours} jam`;
+
+        const tdStatus = document.createElement("td");
+        tdStatus.appendChild(makeBadge(item.status, statusVariant(item.status)));
+
+        const tdDecision = document.createElement("td");
+        const reqText = document.createElement("span");
+        reqText.textContent = `Ajuan: ${item.requested_by}`;
+        const decSub = document.createElement("span");
+        decSub.className = "cell-sub";
+        decSub.textContent = item.decided_by ? `${item.decided_by}: ${item.decision_note || "-"}` : "Menunggu persetujuan";
+        tdDecision.append(reqText, decSub);
+
+        const tdControl = document.createElement("td");
+        if (!canDecide) {
+          tdControl.appendChild(makeBadge("Khusus Supervisor/Manager", "neutral"));
+        } else if (item.status === "PENDING_APPROVAL") {
+          const btnWrap = document.createElement("div");
+          btnWrap.className = "filter-group";
+          const approveBtn = document.createElement("button");
+          approveBtn.type = "button";
+          approveBtn.className = "btn btn-primary btn-sm";
+          approveBtn.textContent = "Approve";
+          approveBtn.addEventListener("click", () => decideGuardrail(item.id, "APPROVE", "Tervalidasi oleh Supervisor"));
+
+          const rejectBtn = document.createElement("button");
+          rejectBtn.type = "button";
+          rejectBtn.className = "btn btn-secondary btn-sm";
+          rejectBtn.textContent = "Reject";
+          rejectBtn.addEventListener("click", () => decideGuardrail(item.id, "REJECT", "Ditolak berdasarkan verifikasi log"));
+
+          btnWrap.append(approveBtn, rejectBtn);
+          tdControl.appendChild(btnWrap);
+        } else if (item.status === "APPROVED_EXECUTED") {
+          const rbBtn = document.createElement("button");
+          rbBtn.type = "button";
+          rbBtn.className = "btn btn-danger-outline btn-sm";
+          rbBtn.textContent = "Rollback 1-Klik";
+          rbBtn.addEventListener("click", () => decideGuardrail(item.id, "ROLLBACK", "Rollback terotorisasi pasca-verifikasi"));
+          tdControl.appendChild(rbBtn);
+        } else {
+          tdControl.textContent = "-";
+        }
+
+        tr.append(tdTarget, tdSite, tdTtl, tdStatus, tdDecision, tdControl);
+        tbody.appendChild(tr);
+      }
+    }
+
+    const allowBody = el("allowlist-tbody");
+    allowBody.replaceChildren();
+    const isManager = state.user && state.user.role === "MANAGER";
+    for (const entry of allowlist) {
+      const tr = document.createElement("tr");
+      const tdType = document.createElement("td");
+      tdType.appendChild(makeBadge(entry.entry_type, "info"));
+      const tdVal = document.createElement("td");
+      tdVal.className = "tabular";
+      const valStrong = document.createElement("strong");
+      valStrong.textContent = entry.value;
+      tdVal.appendChild(valStrong);
+      const tdDesc = document.createElement("td");
+      tdDesc.textContent = entry.description;
+      const tdAct = document.createElement("td");
+      if (isManager) {
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "btn btn-danger-outline btn-sm";
+        delBtn.textContent = "Hapus";
+        delBtn.addEventListener("click", () => deleteAllowlistEntry(entry.id, entry.value));
+        tdAct.appendChild(delBtn);
+      } else {
+        tdAct.textContent = "-";
+      }
+      tr.append(tdType, tdVal, tdDesc, tdAct);
+      allowBody.appendChild(tr);
+    }
+  }
+
+  function renderOps(assets, handovers) {
+    const tbody = el("assets-tbody");
+    tbody.replaceChildren();
+    for (const asset of assets) {
+      const tr = document.createElement("tr");
+
+      const tdHost = document.createElement("td");
+      const hStrong = document.createElement("strong");
+      hStrong.textContent = asset.hostname;
+      const critSub = document.createElement("span");
+      critSub.className = "cell-sub";
+      critSub.textContent = `Criticality: ${asset.criticality}`;
+      tdHost.append(hStrong, critSub);
+
+      const tdIp = document.createElement("td");
+      tdIp.className = "tabular";
+      tdIp.textContent = `${asset.ip_address} (${asset.site_code})`;
+
+      const tdVlan = document.createElement("td");
+      tdVlan.textContent = asset.client_vlan;
+
+      const tdOwner = document.createElement("td");
+      tdOwner.textContent = asset.asset_owner;
+
+      const tdAgent = document.createElement("td");
+      tdAgent.appendChild(makeBadge(asset.agent_status, statusVariant(asset.agent_status)));
+
+      const tdDrift = document.createElement("td");
+      tdDrift.appendChild(makeBadge(asset.drift_status, statusVariant(asset.drift_status)));
+
+      const tdBackup = document.createElement("td");
+      tdBackup.appendChild(makeBadge(asset.backup_last_restore_ok ? "RESTORE OK" : "PERLU UJI", asset.backup_last_restore_ok ? "success" : "danger"));
+
+      tr.append(tdHost, tdIp, tdVlan, tdOwner, tdAgent, tdDrift, tdBackup);
+      tbody.appendChild(tr);
+    }
+
+    const hoContainer = el("handovers-list");
+    hoContainer.replaceChildren();
+    for (const ho of handovers) {
+      const card = document.createElement("div");
+      card.className = "handover-item";
+
+      const head = document.createElement("div");
+      head.className = "handover-head";
+      const title = document.createElement("strong");
+      title.textContent = `${ho.site_code}: ${ho.shift_from} → ${ho.shift_to}`;
+      head.append(title, makeBadge(ho.status, statusVariant(ho.status)));
+
+      const p1 = document.createElement("div");
+      p1.textContent = `Insiden: ${ho.active_incidents_summary}`;
+      const p2 = document.createElement("div");
+      p2.textContent = `SLA & Change: ${ho.sla_risk_summary} | ${ho.scheduled_changes}`;
+      const p3 = document.createElement("div");
+      p3.className = "cell-sub";
+      p3.textContent = ho.confirmed_by
+        ? `Dikonfirmasi tertulis oleh ${ho.confirmed_by}`
+        : `Dibuat oleh ${ho.created_by} — menunggu konfirmasi shift penerima`;
+
+      card.append(head, p1, p2, p3);
+
+      if (ho.status === "PENDING_CONFIRMATION") {
+        const confirmBtn = document.createElement("button");
+        confirmBtn.type = "button";
+        confirmBtn.className = "btn btn-primary btn-sm";
+        confirmBtn.textContent = "Konfirmasi Terima Handover (Tertulis)";
+        confirmBtn.addEventListener("click", () => confirmHandover(ho.id));
+        card.appendChild(confirmBtn);
+      }
+      hoContainer.appendChild(card);
+    }
+  }
+
+  function renderCompliance(report, audits) {
+    el("compliance-markdown-preview").textContent = report.markdown_report;
+
+    const tbody = el("audit-tbody");
+    tbody.replaceChildren();
+    for (const log of audits) {
+      const tr = document.createElement("tr");
+
+      const tdTime = document.createElement("td");
+      tdTime.className = "tabular";
+      tdTime.textContent = String(log.created_at).replace("T", " ").slice(0, 19);
+
+      const tdActor = document.createElement("td");
+      tdActor.textContent = `${log.actor_email} (${log.actor_role})`;
+
+      const tdSite = document.createElement("td");
+      tdSite.textContent = log.site_code;
+
+      const tdAct = document.createElement("td");
+      tdAct.textContent = log.action;
+
+      const tdRes = document.createElement("td");
+      tdRes.textContent = `${log.resource_type}: ${log.resource_id}`;
+
+      const tdOutcome = document.createElement("td");
+      tdOutcome.appendChild(makeBadge(log.outcome, statusVariant(log.outcome)));
+
+      tr.append(tdTime, tdActor, tdSite, tdAct, tdRes, tdOutcome);
+      tbody.appendChild(tr);
+    }
+  }
+
+  function renderDlqAndNotifications(dlqs, notifs) {
+    const dlqEmpty = el("dlq-empty");
+    const dlqList = el("dlq-list");
+    dlqList.replaceChildren();
+    if (!dlqs.length) {
+      dlqEmpty.classList.remove("hidden");
+    } else {
+      dlqEmpty.classList.add("hidden");
+      const canReplay = state.user && (state.user.role === "SUPERVISOR" || state.user.role === "MANAGER");
+      for (const item of dlqs) {
+        const card = document.createElement("div");
+        card.className = "handover-item";
+        const head = document.createElement("div");
+        head.className = "handover-head";
+        const title = document.createElement("strong");
+        title.textContent = `#${item.id} ${item.target_system} (${item.event_type})`;
+        head.append(title, makeBadge(item.status, statusVariant(item.status)));
+
+        const errLine = document.createElement("div");
+        errLine.textContent = item.error_message;
+        const meta = document.createElement("div");
+        meta.className = "cell-sub";
+        meta.textContent = `Site: ${item.site_code} • Percobaan: ${item.retry_count}`;
+        card.append(head, errLine, meta);
+
+        if (canReplay && item.status === "PENDING") {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "btn btn-primary btn-sm";
+          btn.textContent = "Replay 1-Klik";
+          btn.addEventListener("click", () => replayDlq(item.id));
+          card.appendChild(btn);
+        }
+        dlqList.appendChild(card);
+      }
+    }
+
+    const notifList = el("notif-list");
+    notifList.replaceChildren();
+    if (!notifs.length) {
+      const emptyNote = document.createElement("div");
+      emptyNote.className = "handover-item";
+      emptyNote.textContent = "Belum ada notifikasi ChatOps keluar pada filter ini.";
+      notifList.appendChild(emptyNote);
+    } else {
+      for (const n of notifs) {
+        const card = document.createElement("div");
+        card.className = "handover-item";
+        const head = document.createElement("div");
+        head.className = "handover-head";
+        const title = document.createElement("strong");
+        title.textContent = n.title;
+        head.append(title, makeBadge(`${n.delivery_mode}: ${n.status}`, statusVariant(n.status)));
+        const body = document.createElement("div");
+        body.textContent = n.summary;
+        const meta = document.createElement("div");
+        meta.className = "cell-sub";
+        meta.textContent = `${n.channel} • ${n.site_code} • ${String(n.created_at).replace("T", " ").slice(0, 19)}`;
+        card.append(head, body, meta);
+        notifList.appendChild(card);
+      }
+    }
+  }
+
+  async function refreshAllData() {
+    const errBanner = el("global-error-banner");
+    errBanner.classList.add("hidden");
+    el("tickets-skeleton").classList.remove("hidden");
+
+    const q = siteQueryParam();
+    const sev = el("ticket-severity-filter").value;
+    const cat = el("ticket-category-filter").value;
+    const search = el("ticket-search").value.trim();
+
+    const tParams = new URLSearchParams();
+    if (state.user && state.user.site_code === "ALL") tParams.set("site", state.siteFilter);
+    if (sev !== "ALL") tParams.set("severity", sev);
+    if (cat !== "ALL") tParams.set("category", cat);
+    if (search) tParams.set("search", search);
+    const ticketUrl = `/api/v1/tickets${tParams.toString() ? `?${tParams.toString()}` : ""}`;
+
+    try {
+      const [summary, tickets, guardrails, allowlist, assets, handovers, report, audits, dlqs, notifs] = await Promise.all([
+        apiFetch(`/api/v1/dashboard/summary${q}`),
+        apiFetch(ticketUrl),
+        apiFetch(`/api/v1/guardrails${q}`),
+        apiFetch("/api/v1/allowlist"),
+        apiFetch(`/api/v1/ops/assets${q}`),
+        apiFetch(`/api/v1/ops/handovers${q}`),
+        apiFetch(`/api/v1/ops/compliance-report${q}`),
+        apiFetch(`/api/v1/audit-logs${q}`),
+        apiFetch(`/api/v1/ops/dlq${q}`),
+        apiFetch(`/api/v1/ops/notifications${q}`),
+      ]);
+
+      renderSummary(summary);
+      renderTickets(tickets);
+      renderGuardrails(guardrails, allowlist);
+      renderOps(assets, handovers);
+      renderCompliance(report, audits);
+      renderDlqAndNotifications(dlqs, notifs);
+
+      const [maintList, wfData, ledgerList] = await Promise.all([
+        apiFetch(`/api/v1/ops/maintenance${q}`),
+        apiFetch("/api/v1/workflows"),
+        apiFetch(`/api/v1/ledger${q}`),
+      ]);
+      renderMaintenanceWindows(maintList);
+      renderPlaybooksAndLedger(wfData, ledgerList);
+
+      const [monitors, vulns, capas, roster] = await Promise.all([
+        apiFetch(`/api/v1/monitors${q}`),
+        apiFetch(`/api/v1/vulnerabilities${q}`),
+        apiFetch(`/api/v1/capa${q}`),
+        apiFetch(`/api/v1/ops/roster${q}`),
+      ]);
+      renderFullstackV4(monitors, vulns, capas, roster);
+    } catch (err) {
+      el("global-error-text").textContent = err.message;
+      errBanner.classList.remove("hidden");
+    } finally {
+      el("tickets-skeleton").classList.add("hidden");
+    }
+  }
+
+  async function openTicketDrawer(ticketId) {
+    state.lastFocusedBeforeDrawer = document.activeElement;
+    state.selectedTicketId = ticketId;
+    try {
+      const data = await apiFetch(`/api/v1/tickets/${ticketId}`);
+      const t = data.ticket;
+      el("drawer-ticket-code").textContent = `${t.ticket_code} • ${t.severity} • ${t.category}`;
+      el("drawer-ticket-title").textContent = t.title;
+      el("drawer-host").textContent = `${t.host} (${t.client_vlan})`;
+      el("drawer-owner").textContent = t.asset_owner;
+      el("drawer-status").textContent = `${t.status} (SLA ${t.sla_minutes} mnt)`;
+      el("drawer-events").textContent = `${t.event_count} event`;
+      el("drawer-runbook").textContent = t.runbook_ref;
+
+      const corrBox = el("drawer-correlation-box");
+      if (t.correlation_summary) {
+        corrBox.textContent = t.correlation_summary;
+        corrBox.classList.remove("hidden");
+      } else {
+        corrBox.classList.add("hidden");
+      }
+
+      const recallBox = el("drawer-recall-box");
+      const enrichBox = el("drawer-enrichment-box");
+      const enrichContent = el("drawer-enrichment-content");
+      enrichContent.replaceChildren();
+      recallBox.classList.add("hidden");
+      enrichBox.classList.add("hidden");
+
+      if (t.enrichment_json) {
+        try {
+          const enr = JSON.parse(t.enrichment_json);
+          if (enr.historical_guidance) {
+            const hg = enr.historical_guidance;
+            recallBox.textContent = `Rekomendasi Historis Ledger (dari ${hg.from_ticket} • ${hg.rule_id}): ${hg.proven_resolution} [CAPA: ${hg.preventive_capa}]`;
+            recallBox.classList.remove("hidden");
+          }
+          if (enr.matched_workflows && enr.matched_workflows.length) {
+            const wfLine = document.createElement("div");
+            wfLine.textContent = `YAML Playbooks Aktif: ${enr.matched_workflows.join(", ")}`;
+            enrichContent.appendChild(wfLine);
+            enrichBox.classList.remove("hidden");
+          }
+          if (enr.threat_intel) {
+            const ti = enr.threat_intel;
+            const tiRow = document.createElement("div");
+            const tiBadge = makeBadge(`${ti.ip}: Score ${ti.abuse_score}/100 (${ti.verdict})`, ti.abuse_score >= 80 ? "danger" : "info");
+            const tiMeta = document.createElement("span");
+            tiMeta.className = "cell-sub";
+            tiMeta.textContent = `ASN: ${ti.asn} • Laporan 30 hari: ${ti.reports_30d} (${ti.source})`;
+            tiRow.append(tiBadge, tiMeta);
+            enrichContent.appendChild(tiRow);
+            enrichBox.classList.remove("hidden");
+          }
+          if (enr.noc_diagnostics) {
+            const nd = enr.noc_diagnostics;
+            const ndRow = document.createElement("div");
+            const ndTitle = document.createElement("strong");
+            ndTitle.textContent = `Snapshot Diagnostik (${nd.mode}): `;
+            const ndText = document.createElement("span");
+            ndText.textContent = `${nd.findings} | Perintah cek: ${nd.check_command}`;
+            const ndNext = document.createElement("span");
+            ndNext.className = "cell-sub";
+            ndNext.textContent = `Rekomendasi: ${nd.recommended_next_step}`;
+            ndRow.append(ndTitle, ndText, ndNext);
+            enrichContent.appendChild(ndRow);
+            enrichBox.classList.remove("hidden");
+          }
+        } catch {
+          // Ignore malformed enrichment
+        }
+      }
+
+      const alertList = el("drawer-alerts-list");
+      alertList.replaceChildren();
+      for (const al of data.alerts) {
+        const div = document.createElement("div");
+        div.className = "alert-log-item";
+        const head = document.createElement("strong");
+        head.textContent = `[${al.source_type} / ${al.source_tool}] ${al.rule_id} — ${al.title}`;
+        const meta = document.createElement("span");
+        meta.className = "cell-sub";
+        meta.textContent = `${al.raw_summary} (${al.is_duplicate ? "Deduped" : "Primary"})`;
+        div.append(head, meta);
+        alertList.appendChild(div);
+      }
+
+      el("drawer-backdrop").classList.remove("hidden");
+      el("ticket-drawer").classList.remove("hidden");
+      el("drawer-close-btn").focus();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  function closeTicketDrawer() {
+    el("drawer-backdrop").classList.add("hidden");
+    el("ticket-drawer").classList.add("hidden");
+    state.selectedTicketId = null;
+    if (state.lastFocusedBeforeDrawer && typeof state.lastFocusedBeforeDrawer.focus === "function") {
+      state.lastFocusedBeforeDrawer.focus();
+    }
+  }
+
+  async function decideGuardrail(id, decision, note) {
+    try {
+      await apiFetch(`/api/v1/guardrails/${id}/decision`, {
+        method: "POST",
+        body: JSON.stringify({ decision, note }),
+      });
+      showToast(`Guardrail #${id} berhasil diproses (${decision}).`);
+      await refreshAllData();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async function confirmHandover(id) {
+    try {
+      await apiFetch(`/api/v1/ops/handovers/${id}/confirm`, {
+        method: "POST",
+        body: JSON.stringify({ note: "Diterima dan dipahami oleh shift penerima" }),
+      });
+      showToast("Serah terima shift berhasil dikonfirmasi tertulis.");
+      await refreshAllData();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async function replayDlq(dlqId) {
+    try {
+      await apiFetch(`/api/v1/ops/dlq/${dlqId}/replay`, { method: "POST" });
+      showToast(`DLQ #${dlqId} berhasil di-replay.`);
+      await refreshAllData();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  function renderMaintenanceWindows(windows) {
+    const container = el("maintenance-list");
+    container.replaceChildren();
+    if (!windows.length) {
+      const empty = document.createElement("div");
+      empty.className = "handover-item";
+      empty.textContent = "Belum ada jendela maintenance/mute terdaftar.";
+      container.appendChild(empty);
+      return;
+    }
+    const canManage = state.user && (state.user.role === "SUPERVISOR" || state.user.role === "MANAGER");
+    for (const w of windows) {
+      const card = document.createElement("div");
+      card.className = "handover-item";
+      const head = document.createElement("div");
+      head.className = "handover-head";
+      const title = document.createElement("strong");
+      title.textContent = `${w.site_code} • Target: ${w.target_scope}`;
+      head.append(title, makeBadge(w.is_active ? "AKTIF MUTE" : "NONAKTIF", w.is_active ? "warn" : "neutral"));
+      const reason = document.createElement("div");
+      reason.textContent = w.reason;
+      const meta = document.createElement("div");
+      meta.className = "cell-sub";
+      meta.textContent = `Berakhir: ${String(w.ends_at).replace("T", " ").slice(0, 19)} • Oleh: ${w.created_by}`;
+      card.append(head, reason, meta);
+      if (canManage && w.is_active) {
+        const stopBtn = document.createElement("button");
+        stopBtn.type = "button";
+        stopBtn.className = "btn btn-danger-outline btn-sm";
+        stopBtn.textContent = "Hentikan Mute";
+        stopBtn.addEventListener("click", () => cancelMaintenanceWindow(w.id));
+        card.appendChild(stopBtn);
+      }
+      container.appendChild(card);
+    }
+  }
+
+  function renderPlaybooksAndLedger(wfData, ledgerList) {
+    const wfBody = el("workflows-tbody");
+    wfBody.replaceChildren();
+    for (const wf of wfData.workflows || []) {
+      const tr = document.createElement("tr");
+      const tdId = document.createElement("td");
+      const idStrong = document.createElement("strong");
+      idStrong.textContent = wf.id;
+      const nameSub = document.createElement("span");
+      nameSub.className = "cell-sub";
+      nameSub.textContent = wf.name;
+      tdId.append(idStrong, nameSub);
+
+      const trig = wf.trigger || {};
+      const tdTrig = document.createElement("td");
+      tdTrig.textContent = `${trig.source_type || "*"} • Rules: ${(trig.rule_ids || []).join(", ")} (Level ≥ ${trig.min_level || 1})`;
+
+      const tdSteps = document.createElement("td");
+      tdSteps.textContent = (wf.steps || []).join(" → ");
+
+      const ga = wf.guarded_action || {};
+      const tdAct = document.createElement("td");
+      tdAct.appendChild(
+        makeBadge(
+          ga.propose_guardrail_block ? `Propose ${ga.action_type} (TTL ${ga.ttl_hours}h)` : "Enrich & Notify Only",
+          ga.propose_guardrail_block ? "warn" : "info"
+        )
+      );
+      tr.append(tdId, tdTrig, tdSteps, tdAct);
+      wfBody.appendChild(tr);
+    }
+    el("yaml-raw-preview").textContent = wfData.raw_yaml || "";
+
+    const ledgerBox = el("ledger-list");
+    ledgerBox.replaceChildren();
+    if (!ledgerList.length) {
+      const empty = document.createElement("div");
+      empty.className = "handover-item";
+      empty.textContent = "Belum ada entri Decision Ledger.";
+      ledgerBox.appendChild(empty);
+      return;
+    }
+    for (const item of ledgerList) {
+      const card = document.createElement("div");
+      card.className = "handover-item";
+      const head = document.createElement("div");
+      head.className = "handover-head";
+      const title = document.createElement("strong");
+      title.textContent = `#${item.id} ${item.ticket_code} • ${item.host} (${item.rule_id})`;
+      head.append(title, makeBadge(`Hash: ${item.entry_hash.slice(0, 12)}...`, "success"));
+
+      const rca = document.createElement("div");
+      rca.textContent = `RCA: ${item.root_cause_5whys}`;
+      const res = document.createElement("div");
+      res.textContent = `Resolusi: ${item.resolution_action}`;
+      const capa = document.createElement("div");
+      capa.className = "cell-sub";
+      capa.textContent = `CAPA: ${item.preventive_capa} • Dicatat: ${item.recorded_by}`;
+      card.append(head, rca, res, capa);
+      ledgerBox.appendChild(card);
+    }
+  }
+
+  async function cancelMaintenanceWindow(winId) {
+    try {
+      await apiFetch(`/api/v1/ops/maintenance/${winId}`, { method: "DELETE" });
+      showToast(`Maintenance Window #${winId} dihentikan.`);
+      await refreshAllData();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async function deleteAllowlistEntry(entryId, val) {
+    try {
+      await apiFetch(`/api/v1/allowlist/${entryId}`, { method: "DELETE" });
+      showToast(`Entri Allowlist ${val} dihapus.`);
+      await refreshAllData();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async function updateVulnStatus(vulnId, statusVal) {
+    try {
+      await apiFetch(`/api/v1/vulnerabilities/${vulnId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: statusVal }),
+      });
+      showToast(`Status kerentanan #${vulnId} diperbarui menjadi ${statusVal}.`);
+      await refreshAllData();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async function closeCapaAction(capaId) {
+    try {
+      await apiFetch(`/api/v1/capa/${capaId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          status: "CLOSED",
+          verification_evidence: "Diverifikasi via SNOC-Flow dashboard",
+        }),
+      });
+      showToast(`CAPA #${capaId} ditandai CLOSED.`);
+      await refreshAllData();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  function renderFullstackV4(monitors, vulns, capas, roster) {
+    const monBody = el("monitors-tbody");
+    monBody.replaceChildren();
+    for (const m of monitors) {
+      const tr = document.createElement("tr");
+      const tdName = document.createElement("td");
+      const nStrong = document.createElement("strong");
+      nStrong.textContent = m.name;
+      const nSub = document.createElement("span");
+      nSub.className = "cell-sub";
+      nSub.textContent = m.site_code;
+      tdName.append(nStrong, nSub);
+
+      const tdType = document.createElement("td");
+      tdType.appendChild(makeBadge(m.target_type, "info"));
+
+      const tdEp = document.createElement("td");
+      tdEp.className = "tabular";
+      tdEp.textContent = `${m.target_endpoint} (${m.host})`;
+
+      const tdSt = document.createElement("td");
+      tdSt.appendChild(makeBadge(m.last_status, m.last_status === "HEALTHY" ? "success" : "danger"));
+
+      const tdLat = document.createElement("td");
+      tdLat.className = "tabular";
+      tdLat.textContent = m.ssl_days_remaining !== null && m.ssl_days_remaining !== undefined
+        ? `${m.last_latency_ms || 0} ms • SSL ${m.ssl_days_remaining} hari`
+        : `${m.last_latency_ms || 0} ms`;
+
+      tr.append(tdName, tdType, tdEp, tdSt, tdLat);
+      monBody.appendChild(tr);
+    }
+
+    const vBody = el("vulns-tbody");
+    vBody.replaceChildren();
+    const isSpvOrMgr = state.user && (state.user.role === "SUPERVISOR" || state.user.role === "MANAGER");
+    const isManager = state.user && state.user.role === "MANAGER";
+    for (const v of vulns) {
+      const tr = document.createElement("tr");
+
+      const tdCve = document.createElement("td");
+      const cStrong = document.createElement("strong");
+      cStrong.textContent = v.cve_id;
+      const cSub = document.createElement("span");
+      cSub.className = "cell-sub";
+      cSub.textContent = v.site_code;
+      tdCve.append(cStrong, cSub);
+
+      const tdAsset = document.createElement("td");
+      tdAsset.textContent = `${v.asset_host} (${v.target_layer})`;
+
+      const tdPkg = document.createElement("td");
+      tdPkg.textContent = `${v.scanner_source}: ${v.package_or_resource}`;
+
+      const tdSev = document.createElement("td");
+      const sevVar = v.severity === "CRITICAL" ? "danger" : (v.severity === "HIGH" ? "warn" : "info");
+      tdSev.appendChild(makeBadge(`${v.severity} (${v.cvss_score})`, sevVar));
+
+      const tdSt = document.createElement("td");
+      const stVar = v.status === "VERIFIED_CLOSED" ? "success" : (v.sla_breached ? "danger" : "warn");
+      tdSt.appendChild(makeBadge(v.sla_breached ? `${v.status} (SLA BREACH)` : v.status, stVar));
+
+      const tdCtrl = document.createElement("td");
+      if (v.status !== "VERIFIED_CLOSED" && isSpvOrMgr) {
+        const wrap = document.createElement("div");
+        wrap.className = "inline-btn-group";
+        const closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "btn btn-primary btn-sm";
+        closeBtn.textContent = "Verified Closed";
+        closeBtn.addEventListener("click", () => updateVulnStatus(v.id, "VERIFIED_CLOSED"));
+        wrap.appendChild(closeBtn);
+        if (isManager && v.status !== "RISK_ACCEPTED") {
+          const raBtn = document.createElement("button");
+          raBtn.type = "button";
+          raBtn.className = "btn btn-secondary btn-sm";
+          raBtn.textContent = "Risk Accept";
+          raBtn.addEventListener("click", () => updateVulnStatus(v.id, "RISK_ACCEPTED"));
+          wrap.appendChild(raBtn);
+        }
+        tdCtrl.appendChild(wrap);
+      } else {
+        tdCtrl.textContent = v.risk_approved_by ? `Approved: ${v.risk_approved_by}` : "-";
+      }
+
+      tr.append(tdCve, tdAsset, tdPkg, tdSev, tdSt, tdCtrl);
+      vBody.appendChild(tr);
+    }
+
+    const capaBox = el("capa-list");
+    capaBox.replaceChildren();
+    for (const c of capas) {
+      const card = document.createElement("div");
+      card.className = "handover-item";
+      const head = document.createElement("div");
+      head.className = "handover-head";
+      const t = document.createElement("strong");
+      t.textContent = `${c.site_code} • ${c.title}`;
+      const bVar = c.status === "CLOSED" ? "success" : (c.status === "OVERDUE" ? "danger" : "warn");
+      head.append(t, makeBadge(c.status, bVar));
+      const meta = document.createElement("div");
+      meta.className = "cell-sub";
+      meta.textContent = `PIC: ${c.pic_email} (${c.owner_team}) • Due: ${String(c.due_date).slice(0, 10)}`;
+      card.append(head, meta);
+      if (c.status !== "CLOSED" && isSpvOrMgr) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-secondary btn-sm";
+        btn.textContent = "Tandai Closed";
+        btn.addEventListener("click", () => closeCapaAction(c.id));
+        card.appendChild(btn);
+      }
+      capaBox.appendChild(card);
+    }
+
+    const rosterBody = el("roster-tbody");
+    rosterBody.replaceChildren();
+    for (const r of roster) {
+      const tr = document.createElement("tr");
+      const tdShift = document.createElement("td");
+      tdShift.textContent = `${r.site_code} (${r.shift_name})`;
+      const tdLeads = document.createElement("td");
+      tdLeads.textContent = `L1: ${r.l1_lead} | L2: ${r.l2_specialist}`;
+      const tdSpv = document.createElement("td");
+      tdSpv.textContent = r.supervisor_oncall;
+      const tdChan = document.createElement("td");
+      tdChan.textContent = r.escalation_channel;
+      tr.append(tdShift, tdLeads, tdSpv, tdChan);
+      rosterBody.appendChild(tr);
+    }
+  }
+
+  function enterAuthenticatedUI(user) {
+    state.user = user;
+    el("login-view").classList.add("hidden");
+    el("app-shell").classList.remove("hidden");
+    el("user-name-label").textContent = user.full_name;
+    el("user-role-badge").textContent = user.role;
+    el("user-site-badge").textContent = user.site_code;
+
+    const isAllSite = user.site_code === "ALL";
+    el("site-filter-wrap").classList.toggle("hidden", !isAllSite);
+    const hoSite = el("ho-site");
+    const caSite = el("ca-site");
+    const mwSite = el("mw-site");
+    if (!isAllSite) {
+      hoSite.value = user.site_code;
+      hoSite.disabled = true;
+      caSite.value = user.site_code;
+      caSite.disabled = true;
+      mwSite.value = user.site_code;
+      mwSite.disabled = true;
+    } else {
+      hoSite.disabled = false;
+      caSite.disabled = false;
+      mwSite.disabled = false;
+    }
+    const isSupervisorOrManager = user.role === "SUPERVISOR" || user.role === "MANAGER";
+    el("reset-demo-btn").classList.toggle("hidden", !isSupervisorOrManager);
+    el("run-watchdog-btn").classList.toggle("hidden", !isSupervisorOrManager);
+    el("custom-playground-card").classList.toggle("hidden", !isSupervisorOrManager);
+    el("run-probes-btn").classList.toggle("hidden", !isSupervisorOrManager);
+    el("supervisor-monitor-box").classList.toggle("hidden", !isSupervisorOrManager);
+    el("manager-allowlist-box").classList.toggle("hidden", user.role !== "MANAGER");
+
+    refreshAllData();
+  }
+
+  async function loadPublicConfig() {
+    try {
+      const cfg = await apiFetch("/api/v1/system/public-config", {}, false);
+      const envBadge = el("env-mode-badge");
+      if (envBadge) {
+        envBadge.textContent = `PT Transcosmos Indonesia — ${String(cfg.app_env || "production").toUpperCase()} (${cfg.execution_mode})`;
+      }
+      const demoBox = el("demo-accounts-box");
+      if (demoBox) {
+        if (cfg.demo_mode) {
+          demoBox.classList.remove("hidden");
+          const hint = el("demo-pass-hint-label");
+          if (hint) hint.textContent = `Sandi standar demo: ${DEMO_PASS_HINT}`;
+        } else {
+          demoBox.remove();
+        }
+      }
+    } catch {
+      const demoBox = el("demo-accounts-box");
+      if (demoBox) demoBox.remove();
+    }
+  }
+
+  function openPasswordModal() {
+    el("password-modal-error").classList.add("hidden");
+    el("change-password-form").reset();
+    el("password-modal-backdrop").classList.remove("hidden");
+    el("password-modal").classList.remove("hidden");
+    el("cp-current").focus();
+  }
+
+  function closePasswordModal() {
+    el("password-modal-backdrop").classList.add("hidden");
+    el("password-modal").classList.add("hidden");
+  }
+
+  async function initSession() {
+    const savedTheme = localStorage.getItem("snoc_theme") || "light";
+    applyTheme(savedTheme);
+    await loadPublicConfig();
+    try {
+      const me = await apiFetch("/api/v1/auth/me", {}, true);
+      enterAuthenticatedUI(me);
+    } catch {
+      el("login-view").classList.remove("hidden");
+      el("app-shell").classList.add("hidden");
+    }
+  }
+
+  function wireEvents() {
+    document.querySelectorAll(".demo-fill-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        el("login-email").value = btn.dataset.email || "";
+        el("login-password").value = DEMO_PASS_HINT;
+        el("login-error").classList.add("hidden");
+        el("login-submit-btn").focus();
+      });
+    });
+
+    el("login-form").addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      const submitBtn = el("login-submit-btn");
+      const errBox = el("login-error");
+      errBox.classList.add("hidden");
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Memverifikasi...";
+      try {
+        const bodyPayload = {
+          email: el("login-email").value.trim(),
+          password: el("login-password").value,
+        };
+        const totpVal = el("login-totp").value.trim();
+        if (totpVal) {
+          bodyPayload.totp_code = totpVal;
+        }
+        const res = await apiFetch(
+          "/api/v1/auth/login",
+          {
+            method: "POST",
+            body: JSON.stringify(bodyPayload),
+          },
+          false
+        );
+        el("login-totp").value = "";
+        el("login-totp-group").classList.add("hidden");
+        enterAuthenticatedUI(res.user);
+        showToast(`Selamat datang, ${res.user.full_name}`);
+      } catch (err) {
+        if (String(err.message).toUpperCase().includes("MFA")) {
+          el("login-totp-group").classList.remove("hidden");
+          el("login-totp").focus();
+        }
+        el("login-error-text").textContent = err.message;
+        errBox.classList.remove("hidden");
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Masuk ke Command Center";
+      }
+    });
+
+    el("change-pass-open-btn").addEventListener("click", openPasswordModal);
+    el("password-modal-close").addEventListener("click", closePasswordModal);
+    el("password-modal-cancel").addEventListener("click", closePasswordModal);
+    el("password-modal-backdrop").addEventListener("click", closePasswordModal);
+
+    el("change-password-form").addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      const errBox = el("password-modal-error");
+      errBox.classList.add("hidden");
+      const currentPassword = el("cp-current").value;
+      const newPassword = el("cp-new").value;
+      const confirmPassword = el("cp-confirm").value;
+      if (newPassword !== confirmPassword) {
+        el("password-modal-error-text").textContent = "Konfirmasi kata sandi baru tidak cocok.";
+        errBox.classList.remove("hidden");
+        return;
+      }
+      const btn = el("password-modal-submit");
+      btn.disabled = true;
+      try {
+        await apiFetch("/api/v1/auth/change-password", {
+          method: "POST",
+          body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+        });
+        closePasswordModal();
+        showToast("Kata sandi berhasil diperbarui.");
+      } catch (err) {
+        el("password-modal-error-text").textContent = err.message;
+        errBox.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    el("logout-btn").addEventListener("click", async () => {
+      try {
+        await apiFetch("/api/v1/auth/logout", { method: "POST" }, false);
+      } catch {
+        // ignore logout error
+      }
+      handleSessionExpired();
+    });
+
+    el("theme-toggle-btn").addEventListener("click", () => {
+      const current = document.documentElement.getAttribute("data-theme") || "light";
+      applyTheme(current === "dark" ? "light" : "dark");
+    });
+
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    el("mobile-nav-open").addEventListener("click", openMobileNav);
+    el("mobile-nav-close").addEventListener("click", closeMobileNav);
+    el("mobile-nav-backdrop").addEventListener("click", closeMobileNav);
+
+    el("refresh-data-btn").addEventListener("click", refreshAllData);
+    el("retry-load-btn").addEventListener("click", refreshAllData);
+
+    el("site-filter-select").addEventListener("change", (evt) => {
+      state.siteFilter = evt.target.value;
+      refreshAllData();
+    });
+
+    el("reset-demo-btn").addEventListener("click", async () => {
+      try {
+        await apiFetch("/api/v1/simulator/reset", { method: "POST" });
+        el("last-sim-result").classList.add("hidden");
+        showToast("Data simulasi demo berhasil dikembalikan ke kondisi awal.");
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    document.querySelectorAll(".sim-run-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const caseId = btn.dataset.case;
+        const origLabel = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "Menjalankan...";
+        try {
+          const result = await apiFetch(`/api/v1/simulator/run/${encodeURIComponent(caseId)}`, {
+            method: "POST",
+          });
+          el("last-sim-title").textContent = result.title;
+          el("last-sim-before").textContent = `Sebelum (Manual): ${result.before_manual}`;
+          el("last-sim-after").textContent = `Sesudah (Otomasi): ${result.after_automated}`;
+          el("last-sim-result").classList.remove("hidden");
+          showToast(`${result.title} selesai dijalankan.`);
+          await refreshAllData();
+        } catch (err) {
+          showToast(err.message, true);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = origLabel;
+        }
+      });
+    });
+
+    el("ticket-search").addEventListener("input", () => refreshAllData());
+    el("ticket-severity-filter").addEventListener("change", () => refreshAllData());
+    el("ticket-category-filter").addEventListener("change", () => refreshAllData());
+    el("clear-ticket-filter-btn").addEventListener("click", () => {
+      el("ticket-search").value = "";
+      el("ticket-severity-filter").value = "ALL";
+      el("ticket-category-filter").value = "ALL";
+      refreshAllData();
+    });
+
+    el("drawer-close-btn").addEventListener("click", closeTicketDrawer);
+    el("drawer-backdrop").addEventListener("click", closeTicketDrawer);
+
+    el("drawer-ack-btn").addEventListener("click", async () => {
+      if (!state.selectedTicketId) return;
+      try {
+        await apiFetch(`/api/v1/tickets/${state.selectedTicketId}/status`, {
+          method: "PATCH",
+          body: JSON.stringify({ status: "ACKNOWLEDGED" }),
+        });
+        showToast("Tiket di-acknowledge.");
+        await openTicketDrawer(state.selectedTicketId);
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("drawer-resolve-btn").addEventListener("click", async () => {
+      if (!state.selectedTicketId) return;
+      try {
+        await apiFetch(`/api/v1/tickets/${state.selectedTicketId}/status`, {
+          method: "PATCH",
+          body: JSON.stringify({ status: "RESOLVED" }),
+        });
+        showToast("Tiket ditandai RESOLVED.");
+        await openTicketDrawer(state.selectedTicketId);
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("drawer-guardrail-form").addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      if (!state.selectedTicketId) return;
+      try {
+        const res = await apiFetch("/api/v1/guardrails/request", {
+          method: "POST",
+          body: JSON.stringify({
+            ticket_id: state.selectedTicketId,
+            action_type: el("gr-action-type").value,
+            target: el("gr-target").value.trim(),
+            reason: el("gr-reason").value.trim(),
+            ttl_hours: Number(el("gr-ttl").value),
+          }),
+        });
+        el("drawer-guardrail-form").reset();
+        showToast(`Status permintaan guardrail: ${res.status}`);
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("handover-form").addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      try {
+        await apiFetch("/api/v1/ops/handovers", {
+          method: "POST",
+          body: JSON.stringify({
+            site_code: el("ho-site").value,
+            shift_from: el("ho-from").value,
+            shift_to: el("ho-to").value,
+            active_incidents_summary: el("ho-incidents").value.trim(),
+            sla_risk_summary: el("ho-sla").value.trim(),
+            scheduled_changes: el("ho-changes").value.trim(),
+            watchlist_hosts: el("ho-watch").value.trim(),
+          }),
+        });
+        el("handover-form").reset();
+        showToast("Handover shift berhasil disimpan (menunggu konfirmasi penerima).");
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("download-report-btn").addEventListener("click", () => {
+      window.location.href = `/api/v1/ops/compliance-report/download${siteQueryParam()}`;
+    });
+
+    el("run-watchdog-btn").addEventListener("click", async () => {
+      try {
+        const wd = await apiFetch("/api/v1/ops/watchdog/run", { method: "POST" });
+        showToast(
+          `Watchdog selesai: ${wd.auto_reverted_guardrails} TTL revert, ${wd.sla_escalated_tickets} SLA breach, ${wd.silent_agents_detected} agen diam.`
+        );
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("custom-alert-form").addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      try {
+        const res = await apiFetch("/api/v1/simulator/custom-alert", {
+          method: "POST",
+          body: JSON.stringify({
+            source_type: el("ca-source-type").value,
+            source_tool: el("ca-tool").value,
+            site_code: el("ca-site").value,
+            host: el("ca-host").value.trim(),
+            rule_id: el("ca-rule").value.trim(),
+            rule_level: Number(el("ca-level").value),
+            title: el("ca-title").value.trim(),
+            raw_summary: el("ca-summary").value.trim(),
+          }),
+        });
+        showToast(`Engine SNOC: ${res.action} (${res.ticket_code || "Muted"}, ${res.severity})`);
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("maintenance-form").addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      try {
+        const win = await apiFetch("/api/v1/ops/maintenance", {
+          method: "POST",
+          body: JSON.stringify({
+            site_code: el("mw-site").value,
+            target_scope: el("mw-scope").value.trim(),
+            reason: el("mw-reason").value.trim(),
+            duration_minutes: Number(el("mw-duration").value),
+          }),
+        });
+        el("maintenance-form").reset();
+        showToast(`Mute Window #${win.id} aktif untuk ${win.target_scope}.`);
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("drawer-ledger-form").addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      if (!state.selectedTicketId) return;
+      try {
+        const entry = await apiFetch("/api/v1/ledger", {
+          method: "POST",
+          body: JSON.stringify({
+            ticket_id: state.selectedTicketId,
+            root_cause_5whys: el("dl-rca").value.trim(),
+            resolution_action: el("dl-res").value.trim(),
+            preventive_capa: el("dl-capa").value.trim(),
+          }),
+        });
+        el("drawer-ledger-form").reset();
+        showToast(`RCA dicatat ke Append-Only Ledger (#${entry.id}, hash ${entry.entry_hash.slice(0, 10)}).`);
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("verify-ledger-btn").addEventListener("click", async () => {
+      try {
+        const res = await apiFetch("/api/v1/ledger/verify-chain");
+        const banner = el("ledger-verify-banner");
+        banner.textContent = res.valid
+          ? `TERVERIFIKASI UTUH: Seluruh ${res.entries_checked} entri Decision Ledger lolos pemeriksaan rantai hash SHA-256 (Head: ${String(res.head_hash).slice(0, 16)}...).`
+          : `PERINGATAN INTEGRITAS: Rantai terputus pada entri #${res.broken_entry_id} (${res.reason}).`;
+        banner.classList.remove("hidden");
+        showToast(res.valid ? "Integritas SHA-256 Hash Chain valid!" : "Ditemukan anomali chain!", !res.valid);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("allowlist-form").addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      try {
+        const created = await apiFetch("/api/v1/allowlist", {
+          method: "POST",
+          body: JSON.stringify({
+            entry_type: el("al-type").value,
+            value: el("al-value").value.trim(),
+            description: el("al-desc").value.trim(),
+          }),
+        });
+        el("allowlist-form").reset();
+        showToast(`Allowlist ditambahkan: ${created.value}`);
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("run-probes-btn").addEventListener("click", async () => {
+      try {
+        const res = await apiFetch(`/api/v1/monitors/run${siteQueryParam()}`, { method: "POST" });
+        showToast(`Probe selesai: ${res.monitors_checked} target dicek, ${res.failures_detected} insiden dipicu.`);
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("monitor-create-form").addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      try {
+        const created = await apiFetch("/api/v1/monitors", {
+          method: "POST",
+          body: JSON.stringify({
+            name: el("mon-name").value.trim(),
+            site_code: el("mon-site").value,
+            target_type: el("mon-type").value,
+            target_endpoint: el("mon-endpoint").value.trim(),
+            host: el("mon-host").value.trim(),
+          }),
+        });
+        el("monitor-create-form").reset();
+        showToast(`Monitor '${created.name}' ditambahkan.`);
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    document.addEventListener("keydown", (evt) => {
+      if (evt.key === "Escape") {
+        if (!el("password-modal").classList.contains("hidden")) closePasswordModal();
+        if (!el("ticket-drawer").classList.contains("hidden")) closeTicketDrawer();
+        closeMobileNav();
+      }
+      if ((evt.ctrlKey || evt.metaKey) && evt.key.toLowerCase() === "k") {
+        if (state.user) {
+          evt.preventDefault();
+          switchTab("tickets");
+          el("ticket-search").focus();
+        }
+      }
+    });
+  }
+
+  wireEvents();
+  initSession();
+})();

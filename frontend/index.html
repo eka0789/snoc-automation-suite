@@ -1,0 +1,1119 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SNOC-Flow — Otomasi NOC, SOC &amp; SNOC Terpadu</title>
+  <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Lewati ke konten utama</a>
+
+  <!-- Live Toast Container -->
+  <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Login View -->
+  <section id="login-view" class="login-shell">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="brand-mark" aria-hidden="true">SF</div>
+        <div>
+          <span id="env-mode-badge" class="eyebrow">PT Transcosmos Indonesia &mdash; SNOC Command Center</span>
+          <h1>SNOC-Flow Automation Suite</h1>
+        </div>
+      </div>
+
+      <p class="login-subtitle">
+        Platform otomasi <strong>NOC + SOC &rarr; SNOC</strong>: deduplikasi alert 10-menit,
+        korelasi silang insiden, guardrail <em>human-in-the-loop</em>, serta jejak audit ISO 27001.
+      </p>
+
+      <div id="login-error" class="inline-alert inline-alert-danger hidden" role="alert">
+        <span id="login-error-text"></span>
+      </div>
+
+      <form id="login-form" class="stack-md" novalidate>
+        <div class="form-group">
+          <label for="login-email">Email Operasional</label>
+          <input
+            id="login-email"
+            name="email"
+            type="email"
+            autocomplete="username"
+            required
+            placeholder="supervisor@transcosmos.local"
+          >
+        </div>
+
+        <div class="form-group">
+          <label for="login-password">Kata Sandi</label>
+          <input
+            id="login-password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+            placeholder="Masukkan kata sandi"
+          >
+        </div>
+
+        <div id="login-totp-group" class="form-group hidden">
+          <label for="login-totp">Kode MFA (TOTP 6 Digit)</label>
+          <input
+            id="login-totp"
+            name="totp_code"
+            type="text"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength="8"
+            placeholder="Masukkan 6 digit dari Authenticator"
+          >
+        </div>
+
+        <button id="login-submit-btn" type="submit" class="btn btn-primary btn-full">
+          Masuk ke Command Center
+        </button>
+      </form>
+
+      <div id="demo-accounts-box" class="demo-accounts-box hidden">
+        <div class="demo-accounts-header">
+          <strong>Akun Demo Lokal (Terisolasi)</strong>
+          <span id="demo-pass-hint-label">Mode Demo Lokal</span>
+        </div>
+        <div class="demo-role-grid">
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm demo-fill-btn"
+            data-email="supervisor@transcosmos.local"
+          >
+            Supervisor (Semarang)
+          </button>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm demo-fill-btn"
+            data-email="l1.operator@transcosmos.local"
+          >
+            L1 Operator (Semarang)
+          </button>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm demo-fill-btn"
+            data-email="manager@transcosmos.local"
+          >
+            IT Manager (All Sites)
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Authenticated App Shell -->
+  <div id="app-shell" class="app-shell hidden">
+    <div id="mobile-nav-backdrop" class="backdrop hidden" aria-hidden="true"></div>
+
+    <aside id="sidebar" class="sidebar" aria-label="Navigasi Utama">
+      <div class="sidebar-header">
+        <div class="brand-inline">
+          <div class="brand-mark brand-mark-sm" aria-hidden="true">SF</div>
+          <div>
+            <div class="brand-title">SNOC-Flow</div>
+            <div class="brand-sub">NOC &bull; SOC &bull; Audit</div>
+          </div>
+        </div>
+        <button id="mobile-nav-close" type="button" class="icon-btn mobile-only" aria-label="Tutup menu">
+          &times;
+        </button>
+      </div>
+
+      <nav class="sidebar-nav" role="tablist" aria-orientation="vertical">
+        <button type="button" class="nav-item active" data-tab="overview" role="tab" aria-selected="true">
+          <span class="nav-dot" aria-hidden="true"></span>
+          <span>Overview &amp; Simulator</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="tickets" role="tab" aria-selected="false">
+          <span class="nav-dot" aria-hidden="true"></span>
+          <span>Tiket SNOC (GLPI)</span>
+          <span id="nav-badge-tickets" class="nav-pill tabular">0</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="guardrails" role="tab" aria-selected="false">
+          <span class="nav-dot" aria-hidden="true"></span>
+          <span>Guardrail &amp; Allowlist</span>
+          <span id="nav-badge-guardrails" class="nav-pill nav-pill-warn tabular">0</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="ops" role="tab" aria-selected="false">
+          <span class="nav-dot" aria-hidden="true"></span>
+          <span>Ops Drift &amp; Handover</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="compliance" role="tab" aria-selected="false">
+          <span class="nav-dot" aria-hidden="true"></span>
+          <span>ISO 27001 &amp; Audit Trail</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="playbooks" role="tab" aria-selected="false">
+          <span class="nav-dot" aria-hidden="true"></span>
+          <span>Playbook YAML &amp; Ledger</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="fullstack" role="tab" aria-selected="false">
+          <span class="nav-dot" aria-hidden="true"></span>
+          <span>Full-Stack &amp; Vuln (v4.0)</span>
+          <span id="nav-badge-vulns" class="nav-pill nav-pill-warn tabular">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-card">
+          <div class="user-name" id="user-name-label">-</div>
+          <div class="user-meta">
+            <span id="user-role-badge" class="badge badge-info">-</span>
+            <span id="user-site-badge" class="badge badge-neutral">-</span>
+          </div>
+        </div>
+        <div class="sidebar-actions">
+          <button id="change-pass-open-btn" type="button" class="btn btn-secondary btn-sm">
+            Ganti Sandi
+          </button>
+          <button id="theme-toggle-btn" type="button" class="btn btn-secondary btn-sm">
+            Mode Gelap
+          </button>
+          <button id="logout-btn" type="button" class="btn btn-ghost btn-sm">
+            Keluar
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="mobile-nav-open" type="button" class="icon-btn mobile-only" aria-label="Buka menu navigasi">
+            &#9776;
+          </button>
+          <div>
+            <h2 id="page-title" class="page-title">Overview &amp; Simulator Case Problem</h2>
+            <p id="page-subtitle" class="page-subtitle">Pemantauan otomatis terpadu NOC + SOC untuk efisiensi operasional BPO 24/7</p>
+          </div>
+        </div>
+
+        <div class="topbar-controls">
+          <span id="exec-mode-badge" class="badge badge-info">MODE: DRY_RUN</span>
+          <div id="site-filter-wrap" class="site-filter hidden">
+            <label for="site-filter-select" class="sr-only">Filter Site</label>
+            <select id="site-filter-select" class="select-input">
+              <option value="ALL">Semua Site (All)</option>
+              <option value="SEMARANG">Site Semarang</option>
+              <option value="HQ_JAKARTA">HQ Jakarta</option>
+            </select>
+          </div>
+          <button id="run-watchdog-btn" type="button" class="btn btn-secondary btn-sm hidden">
+            Jalankan Watchdog
+          </button>
+          <button id="refresh-data-btn" type="button" class="btn btn-secondary btn-sm">
+            Segarkan
+          </button>
+          <button id="reset-demo-btn" type="button" class="btn btn-danger-outline btn-sm hidden">
+            Reset Demo
+          </button>
+        </div>
+      </header>
+
+      <main id="main-content" class="main-content">
+        <!-- Global Error Banner with Retry -->
+        <div id="global-error-banner" class="inline-alert inline-alert-danger hidden" role="alert">
+          <div>
+            <strong>Gagal memuat data operasional:</strong>
+            <span id="global-error-text"></span>
+          </div>
+          <button id="retry-load-btn" type="button" class="btn btn-secondary btn-sm">Coba Lagi</button>
+        </div>
+
+        <!-- TAB 1: OVERVIEW & CASE SIMULATOR -->
+        <section id="tab-overview" class="tab-panel active">
+          <div id="kpi-grid" class="kpi-grid">
+            <article class="kpi-card stagger-1">
+              <span class="kpi-label">Reduksi Alert Noise (Dedup)</span>
+              <div id="kpi-noise" class="kpi-value tabular">-</div>
+              <span id="kpi-noise-sub" class="kpi-sub">0 dari 0 alert dikompresi</span>
+            </article>
+            <article class="kpi-card stagger-2">
+              <span class="kpi-label">Insiden P1/P2 Aktif &amp; SNOC</span>
+              <div id="kpi-p1p2" class="kpi-value tabular">-</div>
+              <span id="kpi-p1p2-sub" class="kpi-sub">0 insiden korelasi NOC+SOC</span>
+            </article>
+            <article class="kpi-card stagger-3">
+              <span class="kpi-label">Antrean Guardrail &amp; Allowlist</span>
+              <div id="kpi-guardrail" class="kpi-value tabular">-</div>
+              <span id="kpi-guardrail-sub" class="kpi-sub">0 salah blokir dicegah</span>
+            </article>
+            <article class="kpi-card stagger-4">
+              <span class="kpi-label">Skor Kesiapan Audit ISO 27001</span>
+              <div id="kpi-audit" class="kpi-value tabular">-</div>
+              <span id="kpi-audit-sub" class="kpi-sub">0/0 agen online &bull; handover 0%</span>
+            </article>
+          </div>
+
+          <div class="kpi-grid kpi-grid-v4">
+            <article class="kpi-card stagger-1">
+              <span class="kpi-label">MTTA / MTTR (Menit)</span>
+              <div id="kpi-mtta-mttr" class="kpi-value tabular">-</div>
+              <span id="kpi-mtta-mttr-sub" class="kpi-sub">MTTD 0 mnt &bull; OLA 100%</span>
+            </article>
+            <article class="kpi-card stagger-2">
+              <span class="kpi-label">SLA Klien &amp; Compliance</span>
+              <div id="kpi-sla-pct" class="kpi-value tabular">-</div>
+              <span id="kpi-sla-sub" class="kpi-sub">0 melewati SLA</span>
+            </article>
+            <article class="kpi-card stagger-3">
+              <span class="kpi-label">Monitor App / DB / SSL / K8s</span>
+              <div id="kpi-monitors" class="kpi-value tabular">-</div>
+              <span id="kpi-monitors-sub" class="kpi-sub">0 target terpantau</span>
+            </article>
+            <article class="kpi-card stagger-4">
+              <span class="kpi-label">CVE Critical/High &amp; CAPA</span>
+              <div id="kpi-vulns-capa" class="kpi-value tabular">-</div>
+              <span id="kpi-vulns-capa-sub" class="kpi-sub">0 CAPA overdue</span>
+            </article>
+          </div>
+
+          <div class="section-header">
+            <div>
+              <h3>Simulator 6 Case Problem: Manual vs Otomatis SNOC</h3>
+              <p class="section-desc">Jalankan setiap skenario secara langsung untuk membuktikan transformasi operasional di hadapan Manager &amp; GM.</p>
+            </div>
+          </div>
+
+          <div class="simulator-grid">
+            <article class="sim-card stagger-1">
+              <div class="sim-top">
+                <span class="badge badge-info">Case 1 &bull; Alert Fatigue</span>
+                <span class="sim-metric">Target: -92% Noise</span>
+              </div>
+              <h4>Badai 25 Alert Beruntun &rarr; 2 Tiket GLPI</h4>
+              <p class="sim-compare"><strong>Manual:</strong> 25 notifikasi membombardir L1 &amp; memicu tiket kembar (~45 menit triase).</p>
+              <p class="sim-compare"><strong>Otomasi:</strong> Kunci deduplikasi 10 menit mengompresi 25 alert menjadi 2 tiket lengkap dengan Runbook &amp; Owner.</p>
+              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case1_alert_storm">
+                Jalankan Simulasi 1
+              </button>
+            </article>
+
+            <article class="sim-card stagger-2">
+              <div class="sim-top">
+                <span class="badge badge-danger">Case 2 &bull; Korelasi Silang</span>
+                <span class="sim-metric">Target: Deteksi &lt;1 mnt</span>
+              </div>
+              <h4>NOC CPU 98% + SOC Brute-Force Sukses</h4>
+              <p class="sim-compare"><strong>Manual:</strong> NOC hendak me-restart server, bukti serangan RAM/login hilang.</p>
+              <p class="sim-compare"><strong>Otomasi:</strong> SNOC mengorelasikan kedua sinyal menjadi 1 tiket P1 Terkorelasi agar investigasi keamanan berjalan.</p>
+              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case2_snoc_correlation">
+                Jalankan Simulasi 2
+              </button>
+            </article>
+
+            <article class="sim-card stagger-3">
+              <div class="sim-top">
+                <span class="badge badge-warn">Case 3 &bull; Anti-Outage</span>
+                <span class="sim-metric">Target: 0 Salah Blokir</span>
+              </div>
+              <h4>Guardrail Allowlist NAT &amp; Approval TTL</h4>
+              <p class="sim-compare"><strong>Manual:</strong> Skrip auto-block memblokir IP NAT kantor &rarr; 150 agen putus total.</p>
+              <p class="sim-compare"><strong>Otomasi:</strong> Blokir ke 103.10.20.1 (NAT) ditolak otomatis; IP penyerang masuk antrean persetujuan Supervisor.</p>
+              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case3_guardrail_safety">
+                Jalankan Simulasi 3
+              </button>
+            </article>
+
+            <article class="sim-card stagger-4">
+              <div class="sim-top">
+                <span class="badge badge-success">Case 4 &bull; Audit &amp; Drift</span>
+                <span class="sim-metric">Target: 100% Terlacak</span>
+              </div>
+              <h4>Agen Mati, SSH Drift &amp; Draft Handover</h4>
+              <p class="sim-compare"><strong>Manual:</strong> Agen endpoint mati &amp; celah SSH baru ketahuan saat audit tahunan.</p>
+              <p class="sim-compare"><strong>Otomasi:</strong> Deteksi otomatis jadi tiket + draf serah terima shift 5-poin siap konfirmasi tertulis.</p>
+              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case4_ops_audit_drift">
+                Jalankan Simulasi 4
+              </button>
+            </article>
+
+            <article class="sim-card stagger-5">
+              <div class="sim-top">
+                <span class="badge badge-info">Case 5 &bull; Watchdog Otonom &amp; DLQ</span>
+                <span class="sim-metric">TTL Auto-Expire &bull; SLA &bull; DLQ</span>
+              </div>
+              <h4>Watchdog 24/7: TTL Auto-Expire, SLA Breach &amp; DLQ</h4>
+              <p class="sim-compare"><strong>Manual:</strong> Blokir IP tertinggal permanen, tiket P2 diam-diam lewat SLA, alert gagal kirim hilang.</p>
+              <p class="sim-compare"><strong>Otomasi:</strong> Watchdog mencabut blokir TTL habis, mengirim kartu eskalasi ChatOps, dan menampung gagal sync ke DLQ Replay 1-Klik.</p>
+              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case5_dlq_and_sla_watchdog">
+                Jalankan Simulasi 5
+              </button>
+            </article>
+
+            <article class="sim-card stagger-6">
+              <div class="sim-top">
+                <span class="badge badge-success">Case 6 &bull; Playbook YAML &amp; Ledger</span>
+                <span class="sim-metric">Mute &bull; Threat Intel &bull; RCA Recall</span>
+              </div>
+              <h4>YAML Playbook, Mute Window, Threat Intel &amp; RCA Ledger</h4>
+              <p class="sim-compare"><strong>Manual:</strong> Alert saat patching membangunkan L1; L2 cek reputasi IP &amp; histori RCA secara manual.</p>
+              <p class="sim-compare"><strong>Otomasi:</strong> Maintenance Window meredam alert patching; YAML Playbook memperkaya Threat Intel (96/100) + Diagnostik NOC + Recall Ledger.</p>
+              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case6_full_v3_workflows_mute_ledger">
+                Jalankan Simulasi 6
+              </button>
+            </article>
+
+            <article class="sim-card sim-card-wide stagger-6">
+              <div class="sim-top">
+                <span class="badge badge-danger">Case 7 (v4.0) &bull; Full-Stack, CVE Trivy &amp; CAPA</span>
+                <span class="sim-metric">Synthetic &bull; VM SLA &bull; K8s &bull; ISO 9001</span>
+              </div>
+              <h4>Full-Stack Probe App/SSL + Critical CVE Trivy + Watchdog SLA + CAPA</h4>
+              <p class="sim-compare"><strong>Manual:</strong> Gangguan API/SSL, CVE container, &amp; tindakan CAPA dipantau terpisah di Excel tanpa SLA.</p>
+              <p class="sim-compare"><strong>Otomasi:</strong> Probe sintetis memicu tiket otomatis, Trivy Critical CVE membuka tiket SOC + SLA 3 hari, Watchdog mengeskalasi CVE lewat SLA, &amp; CAPA tercatat.</p>
+              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case7_v4_fullstack_vm_devsecops">
+                Jalankan Simulasi 7 (v4.0)
+              </button>
+            </article>
+          </div>
+
+          <div id="last-sim-result" class="sim-result-card hidden" aria-live="polite">
+            <div class="sim-result-header">
+              <strong id="last-sim-title">Hasil Simulasi</strong>
+              <span class="badge badge-success">Terverifikasi Live</span>
+            </div>
+            <p id="last-sim-before" class="sim-result-line"></p>
+            <p id="last-sim-after" class="sim-result-line"></p>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Perbandingan Dampak Operasional (Before Manual vs After SNOC-Flow)</h3>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Masalah Operasional BPO</th>
+                    <th>Sebelum (Manual NOC/SOC Silo)</th>
+                    <th>Sesudah (Otomasi SNOC-Flow)</th>
+                    <th>Bukti Audit &amp; KPI</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Badai Alert &amp; Tiket Kembar</td>
+                    <td>L1 menyalin alert manual; 25 alert = 25 tiket duplikat.</td>
+                    <td>Hashing deduplikasi 10 menit + pengayaan CMDB &amp; Runbook otomatis.</td>
+                    <td class="tabular">Noise L1 turun &gt;80–90%</td>
+                  </tr>
+                  <tr>
+                    <td>Insiden Silo NOC vs SOC</td>
+                    <td>Server CPU tinggi di-restart NOC sebelum SOC cek login ilegal.</td>
+                    <td>Korelasi lintas sumber 15 menit otomatis eskalasi P1 SNOC.</td>
+                    <td class="tabular">MTTD/MTTR korelasi &lt;5 mnt</td>
+                  </tr>
+                  <tr>
+                    <td>Risiko Otomasi Salah Blokir</td>
+                    <td>Auto-block tanpa allowlist memutus IP NAT/VPN seluruh site.</td>
+                    <td>Allowlist + Approval Gate + TTL + Audit Log + Rollback 1-klik.</td>
+                    <td class="tabular">0 Outage akibat salah blokir</td>
+                  </tr>
+                  <tr>
+                    <td>Audit ISO 27001 &amp; Handover</td>
+                    <td>Handover lisan; agen mati &amp; drift baru ketahuan saat audit.</td>
+                    <td>Deteksi heartbeat + cek drift + handover konfirmasi tertulis + ekspor bukti.</td>
+                    <td class="tabular">Bukti siap audit 24/7</td>
+                  </tr>
+                  <tr>
+                    <td>TTL Blokir, SLA &amp; Gangguan GLPI</td>
+                    <td>Blokir tertinggal permanen, SLA lewat diam-diam, alert gagal hilang.</td>
+                    <td>Watchdog auto-expire TTL, eskalasi ChatOps otomatis &amp; antrean DLQ replay.</td>
+                    <td class="tabular">0 alert hilang &bull; SLA terjaga</td>
+                  </tr>
+                  <tr>
+                    <td>Patching Noise, Reputasi IP &amp; Memori Tim</td>
+                    <td>Alert patching mengganggu L1; cek IP &amp; histori RCA dilakukan manual berulang.</td>
+                    <td>Maintenance Mute Window, YAML Playbook (Threat Intel + NOC Diag) &amp; RCA Hash Ledger.</td>
+                    <td class="tabular">Triase L2 lebih cepat &amp; terstandar</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: SNOC TICKETS -->
+        <section id="tab-tickets" class="tab-panel hidden">
+          <div class="card">
+            <div class="toolbar">
+              <div class="search-wrap">
+                <label for="ticket-search" class="sr-only">Cari tiket</label>
+                <input
+                  id="ticket-search"
+                  type="search"
+                  class="text-input"
+                  placeholder="Cari kode tiket, host, judul, VLAN... (Ctrl+K)"
+                >
+              </div>
+              <div class="filter-group">
+                <label for="ticket-severity-filter" class="sr-only">Filter Severity</label>
+                <select id="ticket-severity-filter" class="select-input">
+                  <option value="ALL">Semua Severity</option>
+                  <option value="P1">P1 Critical</option>
+                  <option value="P2">P2 High</option>
+                  <option value="P3">P3 Medium</option>
+                  <option value="P4">P4 Low</option>
+                </select>
+                <label for="ticket-category-filter" class="sr-only">Filter Kategori</label>
+                <select id="ticket-category-filter" class="select-input">
+                  <option value="ALL">Semua Domain</option>
+                  <option value="SNOC_CORRELATED">SNOC Correlated</option>
+                  <option value="NOC">NOC</option>
+                  <option value="SOC">SOC</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="tickets-skeleton" class="skeleton-stack hidden" aria-hidden="true">
+              <div class="skeleton-row"></div>
+              <div class="skeleton-row"></div>
+              <div class="skeleton-row"></div>
+            </div>
+
+            <div id="tickets-empty" class="empty-state hidden">
+              <h4>Tidak ada tiket yang cocok dengan filter</h4>
+              <p>Coba ubah filter pencarian atau jalankan Simulasi 1/2 dari halaman Overview.</p>
+              <button id="clear-ticket-filter-btn" type="button" class="btn btn-secondary btn-sm">
+                Reset Filter Tiket
+              </button>
+            </div>
+
+            <div id="tickets-table-wrap" class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Kode</th>
+                    <th>Domain</th>
+                    <th>Severity</th>
+                    <th>Host &amp; VLAN</th>
+                    <th>Judul Insiden &amp; Runbook</th>
+                    <th>Event</th>
+                    <th>Status</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="tickets-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="custom-playground-card" class="card hidden">
+            <div class="card-header">
+              <h3>Custom Telemetry Playground (Uji Korelasi &amp; Dedup Langsung)</h3>
+              <p class="section-desc">Kirim sinyal NOC atau SOC kustom pada host mana saja saat demo live di hadapan Manager/GM.</p>
+            </div>
+            <form id="custom-alert-form" class="stack-sm">
+              <div class="form-row-3">
+                <div class="form-group">
+                  <label for="ca-source-type">Domain</label>
+                  <select id="ca-source-type" class="select-input">
+                    <option value="NOC">NOC (Infra/Performa)</option>
+                    <option value="SOC">SOC (Keamanan)</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="ca-tool">Source Tool</label>
+                  <select id="ca-tool" class="select-input">
+                    <option value="Zabbix">Zabbix</option>
+                    <option value="Wazuh">Wazuh</option>
+                    <option value="FortiGate">FortiGate</option>
+                    <option value="Ansible">Ansible</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="ca-site">Site</label>
+                  <select id="ca-site" class="select-input">
+                    <option value="SEMARANG">SEMARANG</option>
+                    <option value="HQ_JAKARTA">HQ_JAKARTA</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-row-3">
+                <div class="form-group">
+                  <label for="ca-host">Target Host</label>
+                  <input id="ca-host" class="text-input" required value="db-cx-smg-02">
+                </div>
+                <div class="form-group">
+                  <label for="ca-rule">Rule ID</label>
+                  <input id="ca-rule" class="text-input" required value="WAZUH-100105">
+                </div>
+                <div class="form-group">
+                  <label for="ca-level">Rule Level (1-15)</label>
+                  <input id="ca-level" type="number" min="1" max="15" value="12" class="text-input">
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="ca-title">Judul Alert</label>
+                  <input id="ca-title" class="text-input" required value="Koneksi Egress Tidak Wajar + Lonjakan Query DB">
+                </div>
+                <div class="form-group">
+                  <label for="ca-summary">Ringkasan Log</label>
+                  <input id="ca-summary" class="text-input" required value="Simulasi payload langsung saat interview user.">
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm">Kirim Alert ke Engine SNOC</button>
+            </form>
+          </div>
+        </section>
+
+        <!-- TAB 3: GUARDRAIL APPROVAL QUEUE -->
+        <section id="tab-guardrails" class="tab-panel hidden">
+          <div class="inline-alert inline-alert-info">
+            <div>
+              <strong>Batas Keselamatan Produksi (Human-in-the-Loop Guardrail):</strong>
+              Semua blokir IP FortiGate / isolasi EDR / nonaktif akun AD otomatis memeriksa <em>Allowlist</em>, dibatasi jumlah aksi/jam, memiliki TTL otomatis berakhir, dan hanya bisa dieksekusi atau di-<em>rollback</em> oleh <strong>Supervisor</strong> atau <strong>Manager</strong>.
+            </div>
+          </div>
+
+          <div class="two-col-grid">
+            <div class="card">
+              <div class="card-header">
+                <h3>Antrean Persetujuan &amp; Riwayat Guardrail</h3>
+              </div>
+              <div id="guardrails-empty" class="empty-state hidden">
+                <h4>Belum ada permintaan aksi berisiko</h4>
+                <p>Jalankan Simulasi 3 di Overview atau buka detail tiket untuk mengusulkan blokir/isolasi aman.</p>
+              </div>
+              <div id="guardrails-table-wrap" class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Aksi &amp; Target</th>
+                      <th>Site</th>
+                      <th>TTL</th>
+                      <th>Status</th>
+                      <th>Pengaju &amp; Keputusan</th>
+                      <th>Kontrol Supervisor</th>
+                    </tr>
+                  </thead>
+                  <tbody id="guardrails-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>Protected Allowlist (Anti-Salah Blokir)</h3>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Tipe</th>
+                      <th>Nilai Terlindungi</th>
+                      <th>Fungsi Kritis</th>
+                      <th>Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="allowlist-tbody"></tbody>
+                </table>
+              </div>
+
+              <div id="manager-allowlist-box" class="card card-inset hidden">
+                <h4>Tambah Entri Allowlist (Khusus IT Manager)</h4>
+                <form id="allowlist-form" class="stack-sm">
+                  <div class="form-row-2">
+                    <div class="form-group">
+                      <label for="al-type">Tipe</label>
+                      <select id="al-type" class="select-input">
+                        <option value="IP">IP</option>
+                        <option value="HOST">HOST</option>
+                        <option value="ACCOUNT">ACCOUNT</option>
+                      </select>
+                    </div>
+                    <div class="form-group">
+                      <label for="al-value">Nilai (IP / Hostname / Akun)</label>
+                      <input id="al-value" class="text-input" required placeholder="Mis. 10.50.0.10">
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label for="al-desc">Deskripsi Kritis</label>
+                    <input id="al-desc" class="text-input" required placeholder="Mis. SIP Trunk SBC Gateway Semarang">
+                  </div>
+                  <button type="submit" class="btn btn-primary btn-sm">Simpan ke Allowlist</button>
+                </form>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: OPS HEALTH, DRIFT & SHIFT HANDOVER -->
+        <section id="tab-ops" class="tab-panel hidden">
+          <div class="card">
+            <div class="card-header">
+              <h3>Inventaris Aset CMDB, Kesehatan Agen &amp; Hardening Drift</h3>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Hostname</th>
+                    <th>IP &amp; Site</th>
+                    <th>Segmen VLAN</th>
+                    <th>Owner</th>
+                    <th>Agen Wazuh/EDR</th>
+                    <th>Hardening Drift</th>
+                    <th>Restore Test</th>
+                  </tr>
+                </thead>
+                <tbody id="assets-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="two-col-grid">
+            <div class="card">
+              <div class="card-header">
+                <h3>Buat Log Serah Terima Shift (5 Elemen Wajib)</h3>
+              </div>
+              <form id="handover-form" class="stack-sm">
+                <div class="form-row-3">
+                  <div class="form-group">
+                    <label for="ho-site">Site</label>
+                    <select id="ho-site" name="site_code" class="select-input">
+                      <option value="SEMARANG">SEMARANG</option>
+                      <option value="HQ_JAKARTA">HQ_JAKARTA</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="ho-from">Dari Shift</label>
+                    <select id="ho-from" name="shift_from" class="select-input">
+                      <option value="PAGI">PAGI</option>
+                      <option value="SIANG" selected>SIANG</option>
+                      <option value="MALAM">MALAM</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="ho-to">Ke Shift</label>
+                    <select id="ho-to" name="shift_to" class="select-input">
+                      <option value="SIANG">SIANG</option>
+                      <option value="MALAM" selected>MALAM</option>
+                      <option value="PAGI">PAGI</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="ho-incidents">1. Insiden Aktif &amp; PIC</label>
+                  <input id="ho-incidents" name="active_incidents_summary" class="text-input" required placeholder="Contoh: INC-2026-0003 dalam investigasi L2">
+                </div>
+                <div class="form-group">
+                  <label for="ho-sla">2. Antrean Tiket Dekat SLA</label>
+                  <input id="ho-sla" name="sla_risk_summary" class="text-input" required placeholder="Contoh: 1 tiket P2 mendekati batas 30 menit">
+                </div>
+                <div class="form-group">
+                  <label for="ho-changes">3. Jadwal Maintenance / Change + Rollback</label>
+                  <input id="ho-changes" name="scheduled_changes" class="text-input" required placeholder="Contoh: Ansible patching pukul 23:00 WIB (CAB approved)">
+                </div>
+                <div class="form-group">
+                  <label for="ho-watch">4. Host / Link Pengawasan Khusus</label>
+                  <input id="ho-watch" name="watchlist_hosts" class="text-input" required placeholder="Contoh: gw-smg-clientA, vdi-agent-042">
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Simpan Handover Shift</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>Riwayat Serah Terima &amp; Konfirmasi Tertulis</h3>
+              </div>
+              <div id="handovers-list" class="handover-stack"></div>
+            </div>
+          </div>
+
+          <div class="two-col-grid">
+            <div class="card">
+              <div class="card-header">
+                <h3>Buat Maintenance / Alert Mute Window</h3>
+                <p class="section-desc">Redam sementara alert non-insiden saat patching atau perubahan terjadwal agar L1 tidak kebanjiran noise.</p>
+              </div>
+              <form id="maintenance-form" class="stack-sm">
+                <div class="form-row-3">
+                  <div class="form-group">
+                    <label for="mw-site">Site</label>
+                    <select id="mw-site" class="select-input">
+                      <option value="SEMARANG">SEMARANG</option>
+                      <option value="HQ_JAKARTA">HQ_JAKARTA</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="mw-scope">Target Scope (Host / VLAN / *)</label>
+                    <input id="mw-scope" class="text-input" required placeholder="db-cx-smg-02 atau *">
+                  </div>
+                  <div class="form-group">
+                    <label for="mw-duration">Durasi (Menit)</label>
+                    <input id="mw-duration" type="number" min="5" max="1440" value="60" class="text-input">
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="mw-reason">Alasan / Nomor Tiket CAB</label>
+                  <input id="mw-reason" class="text-input" required placeholder="Mis. Maintenance window patching bulanan CAB #CHG-2026-11">
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Aktifkan Mute Window</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>Daftar Maintenance Window</h3>
+              </div>
+              <div id="maintenance-list" class="handover-stack"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: ISO 27001 COMPLIANCE & AUDIT TRAIL -->
+        <section id="tab-compliance" class="tab-panel hidden">
+          <div class="card">
+            <div class="card-header card-header-split">
+              <div>
+                <h3>Laporan Bukti Audit Operasional (ISO/IEC 27001 &amp; SNOC)</h3>
+                <p class="section-desc">Ringkasan otomatis siap tunjuk untuk audit internal, klien BPO, maupun tinjauan bulanan Manager &amp; GM.</p>
+              </div>
+              <button id="download-report-btn" type="button" class="btn btn-primary btn-sm">
+                Unduh Laporan (.md)
+              </button>
+            </div>
+            <pre id="compliance-markdown-preview" class="code-preview">Memuat ringkasan kepatuhan...</pre>
+          </div>
+
+          <div class="two-col-grid">
+            <div class="card">
+              <div class="card-header">
+                <h3>Dead-Letter Queue (DLQ) &amp; Replay 1-Klik</h3>
+                <p class="section-desc">Menampung pengiriman API GLPI/ChatOps/FortiGate yang gagal saat layanan eksternal terganggu.</p>
+              </div>
+              <div id="dlq-empty" class="empty-state hidden">
+                <h4>Antrean DLQ Bersih (0 Tertunda)</h4>
+                <p>Jalankan Simulasi 5 untuk menguji pemulihan pesan gagal.</p>
+              </div>
+              <div id="dlq-list" class="handover-stack"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>Feed Notifikasi ChatOps (P1, SLA Breach &amp; Allowlist)</h3>
+              </div>
+              <div id="notif-list" class="handover-stack"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Immutable Audit Trail (Jejak Aksi Auth, Tiket, Guardrail &amp; Shift)</h3>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Waktu</th>
+                    <th>Aktor &amp; Role</th>
+                    <th>Site</th>
+                    <th>Aksi</th>
+                    <th>Resource</th>
+                    <th>Hasil</th>
+                  </tr>
+                </thead>
+                <tbody id="audit-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 6: YAML PLAYBOOKS & APPEND-ONLY RCA LEDGER -->
+        <section id="tab-playbooks" class="tab-panel hidden">
+          <div class="card">
+            <div class="card-header">
+              <h3>Declarative YAML Playbooks (Inspirasi Keep AIOps &amp; StackStorm)</h3>
+              <p class="section-desc">Aturan otomasi NOC + SOC tersimpan di <code>workflows/snoc_playbooks.yml</code> sebagai sumber kebenaran siap audit Git.</p>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID Playbook</th>
+                    <th>Trigger (Domain / Rule / Min Level)</th>
+                    <th>Steps Otomasi</th>
+                    <th>Guarded Action</th>
+                  </tr>
+                </thead>
+                <tbody id="workflows-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="two-col-grid">
+            <div class="card">
+              <div class="card-header card-header-split">
+                <div>
+                  <h3>Append-Only RCA &amp; Decision Ledger</h3>
+                  <p class="section-desc">Catatan keputusan 5 Whys berantai hash SHA-256; otomatis dipanggil kembali saat insiden serupa terulang.</p>
+                </div>
+                <button id="verify-ledger-btn" type="button" class="btn btn-primary btn-sm">
+                  Verifikasi Hash Chain
+                </button>
+              </div>
+              <div id="ledger-verify-banner" class="inline-alert inline-alert-info hidden"></div>
+              <div id="ledger-list" class="handover-stack"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>Sumber Konfigurasi YAML (Read-Only)</h3>
+              </div>
+              <pre id="yaml-raw-preview" class="code-preview">Memuat playbook YAML...</pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 7: FULL-STACK MONITORS, VULNERABILITY MANAGEMENT, CAPA & ROSTER (v4.0) -->
+        <section id="tab-fullstack" class="tab-panel hidden">
+          <div class="card">
+            <div class="card-header card-header-split">
+              <div>
+                <h3>Full-Stack Synthetic Monitoring (Aplikasi, API, DB TCP, SSL Cert &amp; Kubernetes)</h3>
+                <p class="section-desc">Pemantauan aktif seluruh lapisan: saat target DOWN atau sertifikat TLS &lt; 14 hari, SNOC Engine otomatis membuka tiket ber-runbook.</p>
+              </div>
+              <button id="run-probes-btn" type="button" class="btn btn-primary btn-sm hidden">
+                Jalankan Probe Sekarang
+              </button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Monitor &amp; Site</th>
+                    <th>Tipe</th>
+                    <th>Endpoint / Host</th>
+                    <th>Status</th>
+                    <th>Latensi / SSL</th>
+                  </tr>
+                </thead>
+                <tbody id="monitors-tbody"></tbody>
+              </table>
+            </div>
+            <div id="supervisor-monitor-box" class="card card-inset hidden">
+              <h4>Tambah Target Monitor Baru (Supervisor / Manager)</h4>
+              <form id="monitor-create-form" class="form-row-3">
+                <input id="mon-name" type="text" required class="text-input" placeholder="Nama Layanan (mis. API Billing)">
+                <select id="mon-site" class="select-input">
+                  <option value="SEMARANG">SEMARANG</option>
+                  <option value="HQ_JAKARTA">HQ_JAKARTA</option>
+                </select>
+                <select id="mon-type" class="select-input">
+                  <option value="HTTP">HTTP / API</option>
+                  <option value="TCP">TCP / Database</option>
+                  <option value="SSL">SSL / TLS Cert</option>
+                  <option value="K8S_POD">Kubernetes Pod</option>
+                </select>
+                <input id="mon-endpoint" type="text" required class="text-input" placeholder="https://10.40.1.25/health atau 10.40.2.30:5432">
+                <input id="mon-host" type="text" required class="text-input" placeholder="Hostname CMDB (mis. app-cx-smg-01)">
+                <button type="submit" class="btn btn-secondary btn-sm">Tambah Monitor</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Vulnerability Management (Trivy Container, Wazuh VM, Checkov IaC)</h3>
+              <p class="section-desc">Target SLA Patching: Critical 3 hari &bull; High 7 hari &bull; Medium 30 hari. Risk Acceptance khusus Manager.</p>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>CVE / Policy ID</th>
+                    <th>Aset &amp; Layer</th>
+                    <th>Scanner &amp; Paket</th>
+                    <th>Severity (CVSS)</th>
+                    <th>Status &amp; SLA</th>
+                    <th>Kontrol</th>
+                  </tr>
+                </thead>
+                <tbody id="vulns-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="two-col-grid">
+            <div class="card">
+              <div class="card-header">
+                <h3>ISO 9001 CAPA Tracker (Corrective &amp; Preventive Action)</h3>
+              </div>
+              <div id="capa-list" class="handover-stack"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>24/7 Shift Escalation Roster (L1 &rarr; L2 &rarr; Supervisor)</h3>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Site / Shift</th>
+                      <th>L1 &amp; L2 Lead</th>
+                      <th>Supervisor On-Call</th>
+                      <th>Kanal</th>
+                    </tr>
+                  </thead>
+                  <tbody id="roster-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Ticket Detail Slide-Over Drawer -->
+  <div id="drawer-backdrop" class="backdrop hidden" aria-hidden="true"></div>
+  <aside
+    id="ticket-drawer"
+    class="drawer hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="drawer-ticket-title"
+  >
+    <div class="drawer-header">
+      <div>
+        <span id="drawer-ticket-code" class="badge badge-info">INC</span>
+        <h3 id="drawer-ticket-title">Detail Tiket</h3>
+      </div>
+      <button id="drawer-close-btn" type="button" class="icon-btn" aria-label="Tutup panel detail">
+        &times;
+      </button>
+    </div>
+
+    <div class="drawer-body stack-md">
+      <div id="drawer-correlation-box" class="inline-alert inline-alert-danger hidden"></div>
+
+      <div class="detail-meta-grid">
+        <div><span class="meta-k">Host / VLAN</span><strong id="drawer-host">-</strong></div>
+        <div><span class="meta-k">Pemilik Aset</span><strong id="drawer-owner">-</strong></div>
+        <div><span class="meta-k">Status &amp; SLA</span><strong id="drawer-status">-</strong></div>
+        <div><span class="meta-k">Jumlah Event Digabung</span><strong id="drawer-events" class="tabular">-</strong></div>
+      </div>
+
+      <div class="runbook-box">
+        <span class="meta-k">Runbook Terkait (Auto-Enriched)</span>
+        <strong id="drawer-runbook">-</strong>
+      </div>
+
+      <div id="drawer-recall-box" class="inline-alert inline-alert-info hidden"></div>
+
+      <div id="drawer-enrichment-box" class="card card-inset hidden">
+        <h4>Enrichment Otomatis (Threat Intel SOC &amp; Diagnostik NOC)</h4>
+        <div id="drawer-enrichment-content" class="stack-sm"></div>
+      </div>
+
+      <div class="drawer-status-actions">
+        <button id="drawer-ack-btn" type="button" class="btn btn-secondary btn-sm">Acknowledge</button>
+        <button id="drawer-resolve-btn" type="button" class="btn btn-primary btn-sm">Tandai Resolved</button>
+      </div>
+
+      <div class="card card-inset">
+        <h4>Ajukan Tindakan Containment Ber-Guardrail</h4>
+        <form id="drawer-guardrail-form" class="stack-sm">
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="gr-action-type">Jenis Aksi</label>
+              <select id="gr-action-type" class="select-input">
+                <option value="BLOCK_IP_FORTIGATE">Blokir IP di FortiGate</option>
+                <option value="ISOLATE_HOST_EDR">Isolasi Host via EDR</option>
+                <option value="DISABLE_AD_ACCOUNT">Nonaktifkan Akun AD</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="gr-ttl">TTL Auto-Expire (Jam)</label>
+              <input id="gr-ttl" type="number" min="1" max="24" value="4" class="text-input">
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="gr-target">Target (IP / Hostname / Akun)</label>
+            <input id="gr-target" type="text" required class="text-input" placeholder="Mis. 198.51.100.77 atau 103.10.20.1">
+          </div>
+          <div class="form-group">
+            <label for="gr-reason">Alasan Teknis &amp; Bukti Log</label>
+            <input id="gr-reason" type="text" required class="text-input" placeholder="Mis. Terbukti brute-force & login ilegal pada rule 100105">
+          </div>
+          <button type="submit" class="btn btn-secondary btn-sm">Ajukan ke Antrean Guardrail</button>
+        </form>
+      </div>
+
+      <div>
+        <h4>Log Alert Terkait (Sampel Terkini)</h4>
+        <div id="drawer-alerts-list" class="alert-list"></div>
+      </div>
+
+      <div class="card card-inset">
+        <h4>Catat RCA 5 Whys ke Append-Only Ledger</h4>
+        <form id="drawer-ledger-form" class="stack-sm">
+          <div class="form-group">
+            <label for="dl-rca">Akar Masalah (5 Whys)</label>
+            <input id="dl-rca" type="text" required class="text-input" placeholder="Mis. Brute-force mengarah ke port SSH terbuka tanpa MFA">
+          </div>
+          <div class="form-group">
+            <label for="dl-res">Tindakan Resolusi Terbukti</label>
+            <input id="dl-res" type="text" required class="text-input" placeholder="Mis. Cabut sesi aktif, reset sandi, blokir IP TTL 12 jam">
+          </div>
+          <div class="form-group">
+            <label for="dl-capa">CAPA Pencegahan Permanen</label>
+            <input id="dl-capa" type="text" required class="text-input" placeholder="Mis. Tutup SSH publik via bastion + hardening Ansible">
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">Simpan ke Decision Ledger</button>
+        </form>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Change Password Modal (CSP-safe) -->
+  <div id="password-modal-backdrop" class="backdrop hidden" aria-hidden="true"></div>
+  <div
+    id="password-modal"
+    class="modal-dialog hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="password-modal-title"
+  >
+    <div class="modal-header">
+      <h3 id="password-modal-title">Ganti Kata Sandi Akun</h3>
+      <button id="password-modal-close" type="button" class="icon-btn" aria-label="Tutup modal">&times;</button>
+    </div>
+    <p class="section-desc">
+      Minimal 10 karakter dengan kombinasi huruf besar, huruf kecil, angka, dan simbol. Semua sesi lama akan dicabut otomatis.
+    </p>
+    <div id="password-modal-error" class="inline-alert inline-alert-danger hidden" role="alert">
+      <span id="password-modal-error-text"></span>
+    </div>
+    <form id="change-password-form" class="stack-md">
+      <div class="form-group">
+        <label for="cp-current">Kata Sandi Saat Ini</label>
+        <input id="cp-current" type="password" autocomplete="current-password" required class="text-input">
+      </div>
+      <div class="form-group">
+        <label for="cp-new">Kata Sandi Baru</label>
+        <input id="cp-new" type="password" autocomplete="new-password" minlength="10" required class="text-input">
+      </div>
+      <div class="form-group">
+        <label for="cp-confirm">Konfirmasi Kata Sandi Baru</label>
+        <input id="cp-confirm" type="password" autocomplete="new-password" minlength="10" required class="text-input">
+      </div>
+      <div class="drawer-status-actions">
+        <button id="password-modal-cancel" type="button" class="btn btn-secondary btn-sm">Batal</button>
+        <button id="password-modal-submit" type="submit" class="btn btn-primary btn-sm">Simpan Kata Sandi</button>
+      </div>
+    </form>
+  </div>
+
+  <script src="/static/js/app.js" defer></script>
+</body>
+</html>

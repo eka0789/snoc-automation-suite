@@ -1,0 +1,75 @@
+# Lab Docker Compose untuk Simulasi Integrasi Wazuh -> RabbitMQ/Redis -> Middleware -> GLPI
+# Seluruh kredensial memakai environment variable (.env) — dilarang menaruh secret asli di file ini.
+
+services:
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: snoc-lab-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-snoc_broker}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD di .env lab}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7.2-alpine
+    container_name: snoc-lab-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  mariadb:
+    image: mariadb:10.11
+    container_name: snoc-lab-glpi-db
+    environment:
+      MARIADB_ROOT_PASSWORD: ${GLPI_DB_ROOT_PASSWORD:?Set GLPI_DB_ROOT_PASSWORD di .env lab}
+      MARIADB_DATABASE: glpi
+      MARIADB_USER: ${GLPI_DB_USER:-glpi_app}
+      MARIADB_PASSWORD: ${GLPI_DB_PASSWORD:?Set GLPI_DB_PASSWORD di .env lab}
+    volumes:
+      - glpi_db_data:/var/lib/mysql
+
+  glpi:
+    image: diouxx/glpi:latest
+    container_name: snoc-lab-glpi
+    depends_on:
+      - mariadb
+    ports:
+      - "8080:80"
+    volumes:
+      - glpi_app_data:/var/www/html/glpi
+
+  snoc-suite:
+    image: python:3.12-slim
+    container_name: snoc-flow-app
+    working_dir: /app
+    volumes:
+      - ..:/app
+    depends_on:
+      - rabbitmq
+      - redis
+      - glpi
+    environment:
+      SNOC_JWT_SECRET: ${SNOC_JWT_SECRET:?Set SNOC_JWT_SECRET di .env lab}
+      SNOC_WEBHOOK_HMAC_SECRET: ${SNOC_WEBHOOK_HMAC_SECRET:?Set SNOC_WEBHOOK_HMAC_SECRET di .env lab}
+      SNOC_DB_URL: sqlite:///./snoc_demo.db
+    command: >
+      sh -c "pip install --no-cache-dir fastapi uvicorn pydantic-settings sqlalchemy bcrypt PyJWT python-dotenv httpx &&
+      uvicorn backend.main:app --host 0.0.0.0 --port 8000"
+    ports:
+      - "8000:8000"
+
+volumes:
+  glpi_db_data:
+  glpi_app_data:

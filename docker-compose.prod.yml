@@ -1,0 +1,147 @@
+# Production Compose Stack: Nginx TLS + SNOC-Flow API + Dedicated Watchdog Worker + PostgreSQL 16 + Redis 7 + RabbitMQ
+# Seluruh secret wajib disuplai via environment file (.env) sebelum deployment.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: snoc-prod-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-snoc_prod}
+      POSTGRES_USER: ${POSTGRES_USER:-snoc_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD di .env produksi}
+    volumes:
+      - snoc_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-snoc_user} -d ${POSTGRES_DB:-snoc_prod}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7.2-alpine
+    container_name: snoc-prod-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD}"]
+    volumes:
+      - snoc_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: snoc-prod-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-snoc_broker}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  snoc-flow:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: snoc-prod-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: "1.0"
+    expose:
+      - "8000"
+    command: ["sh", "-c", "python -m alembic upgrade head && uvicorn backend.main:app --host 0.0.0.0 --port 8000 --workers 2 --proxy-headers"]
+    environment:
+      SNOC_APP_ENV: production
+      SNOC_JWT_SECRET: ${SNOC_JWT_SECRET:?Set SNOC_JWT_SECRET min 32 chars}
+      SNOC_WEBHOOK_HMAC_SECRET: ${SNOC_WEBHOOK_HMAC_SECRET:?Set SNOC_WEBHOOK_HMAC_SECRET min 24 chars}
+      SNOC_WEBHOOK_SECRETS_JSON: ${SNOC_WEBHOOK_SECRETS_JSON:-}
+      SNOC_METRICS_TOKEN: ${SNOC_METRICS_TOKEN:?Set SNOC_METRICS_TOKEN untuk endpoint /metrics}
+      SNOC_DB_URL: postgresql+psycopg://${POSTGRES_USER:-snoc_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-snoc_prod}
+      SNOC_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      SNOC_CORS_ORIGINS: ${SNOC_CORS_ORIGINS:?Set explicit HTTPS origins}
+      SNOC_TRUSTED_PROXIES: ${SNOC_TRUSTED_PROXIES:-172.16.0.0/12,127.0.0.1}
+      SNOC_ALLOWED_CONNECTOR_HOSTS: ${SNOC_ALLOWED_CONNECTOR_HOSTS:-}
+      SNOC_OUTBOUND_CA_BUNDLE: ${SNOC_OUTBOUND_CA_BUNDLE:-}
+      SNOC_SECURE_COOKIES: "true"
+      SNOC_ENFORCE_CSRF: "true"
+      SNOC_SEED_DEMO_DATA: "false"
+      SNOC_EXECUTION_MODE: ${SNOC_EXECUTION_MODE:-DRY_RUN}
+      SNOC_ENFORCE_FOUR_EYES: ${SNOC_ENFORCE_FOUR_EYES:-true}
+      SNOC_WATCHDOG_INTERVAL_SECONDS: "0"
+      SNOC_GLPI_API_URL: ${SNOC_GLPI_API_URL:-}
+      SNOC_GLPI_APP_TOKEN: ${SNOC_GLPI_APP_TOKEN:-}
+      SNOC_GLPI_USER_TOKEN: ${SNOC_GLPI_USER_TOKEN:-}
+      SNOC_FORTIGATE_API_URL: ${SNOC_FORTIGATE_API_URL:-}
+      SNOC_FORTIGATE_API_TOKEN: ${SNOC_FORTIGATE_API_TOKEN:-}
+      SNOC_CHATOPS_WEBHOOK_URL: ${SNOC_CHATOPS_WEBHOOK_URL:-}
+      SNOC_CHATOPS_FORMAT: ${SNOC_CHATOPS_FORMAT:-TEAMS}
+
+  snoc-watchdog:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: snoc-prod-watchdog
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: "0.5"
+    command: ["python", "-m", "backend.worker"]
+    environment:
+      SNOC_APP_ENV: production
+      SNOC_JWT_SECRET: ${SNOC_JWT_SECRET}
+      SNOC_WEBHOOK_HMAC_SECRET: ${SNOC_WEBHOOK_HMAC_SECRET}
+      SNOC_DB_URL: postgresql+psycopg://${POSTGRES_USER:-snoc_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-snoc_prod}
+      SNOC_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      SNOC_ALLOWED_CONNECTOR_HOSTS: ${SNOC_ALLOWED_CONNECTOR_HOSTS:-}
+      SNOC_OUTBOUND_CA_BUNDLE: ${SNOC_OUTBOUND_CA_BUNDLE:-}
+      SNOC_SEED_DEMO_DATA: "false"
+      SNOC_EXECUTION_MODE: ${SNOC_EXECUTION_MODE:-DRY_RUN}
+      SNOC_WATCHDOG_INTERVAL_SECONDS: "60"
+      SNOC_GLPI_API_URL: ${SNOC_GLPI_API_URL:-}
+      SNOC_GLPI_APP_TOKEN: ${SNOC_GLPI_APP_TOKEN:-}
+      SNOC_GLPI_USER_TOKEN: ${SNOC_GLPI_USER_TOKEN:-}
+      SNOC_FORTIGATE_API_URL: ${SNOC_FORTIGATE_API_URL:-}
+      SNOC_FORTIGATE_API_TOKEN: ${SNOC_FORTIGATE_API_TOKEN:-}
+      SNOC_CHATOPS_WEBHOOK_URL: ${SNOC_CHATOPS_WEBHOOK_URL:-}
+      SNOC_CHATOPS_FORMAT: ${SNOC_CHATOPS_FORMAT:-TEAMS}
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: snoc-prod-nginx
+    restart: unless-stopped
+    depends_on:
+      - snoc-flow
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/nginx/snoc-flow.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/certs:/etc/nginx/certs:ro
+
+volumes:
+  snoc_pg_data:
+  snoc_redis_data:

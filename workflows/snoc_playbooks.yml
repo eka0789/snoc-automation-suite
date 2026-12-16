@@ -1,0 +1,96 @@
+# SNOC-Flow Declarative Playbook Workflows (Inspirasi: Keep AIOps YAML + StackStorm)
+# Seluruh aturan deteksi, pengayaan konteks (Threat Intel / NOC Diagnostics / RCA Recall),
+# serta usulan tindakan ber-guardrail didefinisikan secara deklaratif dan siap diaudit Git.
+
+version: "1.0"
+workflows:
+  - id: wf-soc-bruteforce-enrich
+    name: "SOC Brute-Force & Account Compromise Playbook"
+    description: "Perkaya alert autentikasi/intrusi dengan Threat Intel IP, panggil histori RCA, dan ajukan blokir ber-guardrail bila level >= 12 & skor >= 85."
+    enabled: true
+    trigger:
+      source_type: SOC
+      rule_ids:
+        - "WAZUH-5712"
+        - "WAZUH-100105"
+        - "WAZUH-AGENT-OFFLINE"
+      min_level: 7
+    steps:
+      - threat_intel_lookup
+      - historical_ledger_recall
+    guarded_action:
+      propose_guardrail_block: true
+      min_level_for_block: 12
+      min_abuse_score: 85
+      action_type: BLOCK_IP_FORTIGATE
+      ttl_hours: 12
+      notify_chatops: true
+
+  - id: wf-noc-perf-diagnostics
+    name: "NOC Performance & VoIP Read-Only Diagnostics Playbook"
+    description: "Ambil snapshot diagnostik read-only (top process, VoIP jitter/MOS, IPsec status) dan panggil histori RCA tanpa restart sembarangan."
+    enabled: true
+    trigger:
+      source_type: NOC
+      rule_ids:
+        - "ZABBIX-CPU-95"
+        - "ZABBIX-VOIP-JITTER"
+        - "FORTI-VPN-DOWN"
+      min_level: 5
+    steps:
+      - noc_readonly_diagnostics
+      - historical_ledger_recall
+    guarded_action:
+      propose_guardrail_block: false
+      notify_chatops: true
+
+  - id: wf-compliance-drift-remediation
+    name: "Compliance Configuration Drift Audit Playbook"
+    description: "Validasi deviasi hardening SSH/firewall dari Ansible --check dan lampirkan perintah remediasi aman."
+    enabled: true
+    trigger:
+      source_type: NOC
+      rule_ids:
+        - "ANSIBLE-DRIFT-SSH"
+      min_level: 5
+    steps:
+      - noc_readonly_diagnostics
+      - historical_ledger_recall
+    guarded_action:
+      propose_guardrail_block: false
+      notify_chatops: false
+
+  - id: wf-synthetic-app-ssl-alert
+    name: "Full-Stack Synthetic App / DB / SSL & K8s Playbook"
+    description: "Ambil diagnostik otomatis saat endpoint aplikasi HTTP/DB gagal atau sertifikat TLS mendekati kedaluwarsa serta eskalasi ChatOps."
+    enabled: true
+    trigger:
+      source_type: NOC
+      rule_ids:
+        - "SYNTH-HTTP-DOWN"
+        - "SYNTH-TCP-DOWN"
+        - "SYNTH-SSL-EXPIRY"
+        - "K8S-POD-CRASHLOOP"
+      min_level: 8
+    steps:
+      - noc_readonly_diagnostics
+      - historical_ledger_recall
+    guarded_action:
+      propose_guardrail_block: false
+      notify_chatops: true
+
+  - id: wf-devsecops-critical-cve
+    name: "DevSecOps Critical CVE & Cloud IAM Playbook"
+    description: "Panggil histori RCA & kirim peringatan ChatOps otomatis saat ditemukan CVE Critical (CVSS >= 9.0) atau anomali Cloud IAM."
+    enabled: true
+    trigger:
+      source_type: SOC
+      rule_ids:
+        - "VULN-CRITICAL-CVE"
+        - "CLOUD-IAM-ANOMALY"
+      min_level: 10
+    steps:
+      - historical_ledger_recall
+    guarded_action:
+      propose_guardrail_block: false
+      notify_chatops: true

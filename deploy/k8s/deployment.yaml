@@ -1,0 +1,140 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: snoc-flow-api
+  labels:
+    app: snoc-flow
+    tier: api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: snoc-flow
+      tier: api
+  template:
+    metadata:
+      labels:
+        app: snoc-flow
+        tier: api
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: snoc-flow
+          image: ghcr.io/transcosmos-id/snoc-flow:4.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+              name: http
+          envFrom:
+            - secretRef:
+                name: snoc-flow-secrets
+          env:
+            - name: SNOC_APP_ENV
+              value: "production"
+            - name: SNOC_WATCHDOG_INTERVAL_SECONDS
+              value: "0"
+            - name: SNOC_SECURE_COOKIES
+              value: "true"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp-dir
+              mountPath: /tmp
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "512Mi"
+      volumes:
+        - name: tmp-dir
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: snoc-flow-watchdog
+  labels:
+    app: snoc-flow
+    tier: watchdog
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: snoc-flow
+      tier: watchdog
+  template:
+    metadata:
+      labels:
+        app: snoc-flow
+        tier: watchdog
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: snoc-watchdog
+          image: ghcr.io/transcosmos-id/snoc-flow:4.0.0
+          command: ["python", "-m", "backend.worker"]
+          envFrom:
+            - secretRef:
+                name: snoc-flow-secrets
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp-dir
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+      volumes:
+        - name: tmp-dir
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: snoc-flow-api
+spec:
+  type: ClusterIP
+  selector:
+    app: snoc-flow
+    tier: api
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000

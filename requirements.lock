@@ -1,0 +1,15 @@
+# Pinned dependency manifest for deterministic Docker / Staging builds
+alembic==1.20.1
+bcrypt==5.0.0
+fastapi==0.161.1
+httpx==0.28.1
+prometheus-client==0.26.0
+psycopg[binary]==3.2.6
+pydantic==2.14.1
+pydantic-settings==2.16.1
+PyJWT==2.15.1
+python-dotenv==1.2.4
+PyYAML==6.0.3
+redis==5.2.1
+SQLAlchemy==2.1.6
+uvicorn[standard]==0.54.0

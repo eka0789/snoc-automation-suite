@@ -1,0 +1,27 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Databases & runtime artifacts
+*.db
+*.sqlite
+*.sqlite3
+logs/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Temp PDF build files
+docs/_build_*
+
+# TLS certificates, backups & temp test DBs
+deploy/certs/*.pem
+deploy/certs/*.key
+backups/
+.tmp_*

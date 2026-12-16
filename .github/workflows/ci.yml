@@ -1,0 +1,81 @@
+name: SNOC-Flow CI & Security Gate
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  verify-and-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install runtime & audit dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pip-audit bandit
+
+      - name: Static syntax & YAML checks
+        run: |
+          python -m compileall -q backend automation docs tests migrations
+          node --check frontend/js/app.js
+          python -c "import yaml; [yaml.safe_load(open(p)) for p in ['workflows/snoc_playbooks.yml','docker-compose.prod.yml','automation/docker-compose.lab.yml','automation/ansible/snoc_hardening_and_drift.yml']]"
+
+      - name: Alembic migration upgrade/downgrade smoke check
+        env:
+          SNOC_DB_URL: sqlite:///./ci_alembic.db
+        run: |
+          python -m alembic upgrade head
+          python -m alembic downgrade base
+          python -m alembic upgrade head
+          rm -f ci_alembic.db
+
+      - name: Run integration & security unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Run CLI E2E demo & backup/restore verification
+        run: |
+          python automation/cli_demo_runner.py
+          python automation/backup_and_restore_verify.py --verify
+
+      - name: Dependency CVE & SAST security checks
+        run: |
+          pip-audit -r requirements.txt
+          bandit -r backend automation -ll
+
+      - name: Gitleaks Secret Scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Checkov IaC, Kubernetes & Dockerfile Policy Scan
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: deploy
+          framework: terraform,kubernetes,dockerfile
+          soft_fail: false
+
+      - name: Build production Docker image
+        run: docker build --no-cache -t snoc-flow:ci .
+
+      - name: Trivy Container Image Vulnerability Scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: snoc-flow:ci
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH

@@ -1,0 +1,77 @@
+---
+# Playbook Ansible Idempoten: Baseline Hardening & Drift Audit Multi-Site BPO
+# Cara uji aman sebelum produksi:
+#   ansible-playbook -i inventory.ini snoc_hardening_and_drift.yml --check --diff
+
+- name: Baseline Hardening & Monitoring Compliance Server Linux SNOC
+  hosts: bpo_linux_servers
+  become: true
+  gather_facts: true
+  vars:
+    ntp_servers:
+      - 0.id.pool.ntp.org
+      - 1.id.pool.ntp.org
+    allowed_tcp_ports:
+      - "22"
+      - "443"
+
+  tasks:
+    - name: 1. Pastikan layanan sinkronisasi waktu Chrony terpasang dan aktif (krusial untuk SIEM & AD)
+      ansible.builtin.package:
+        name: chrony
+        state: present
+
+    - name: 2. Pastikan service Chrony berjalan saat boot
+      ansible.builtin.service:
+        name: chrony
+        state: started
+        enabled: true
+
+    - name: 3. Hardening SSH — Nonaktifkan login langsung sebagai root (ISO 27001 A.8)
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: "^#?PermitRootLogin"
+        line: "PermitRootLogin no"
+        validate: "sshd -t -f %s"
+      notify: Reload SSHD
+
+    - name: 4. Hardening SSH — Wajibkan autentikasi kunci publik & matikan PasswordAuthentication
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: "^#?PasswordAuthentication"
+        line: "PasswordAuthentication no"
+        validate: "sshd -t -f %s"
+      notify: Reload SSHD
+
+    - name: 5. Pastikan UFW firewall baseline aktif dengan default deny incoming
+      community.general.ufw:
+        state: enabled
+        policy: deny
+        direction: incoming
+
+    - name: 6. Izinkan hanya port operasional yang disetujui CMDB/CAB
+      community.general.ufw:
+        rule: allow
+        port: "{{ item }}"
+        proto: tcp
+      loop: "{{ allowed_tcp_ports }}"
+
+    - name: 7. Pastikan Wazuh Agent selalu aktif agar tidak ada titik buta SNOC
+      ansible.builtin.service:
+        name: wazuh-agent
+        state: started
+        enabled: true
+      register: wazuh_service_status
+      ignore_errors: true
+
+    - name: 8. Laporkan status drift/agen untuk bukti audit kepatuhan bulanan
+      ansible.builtin.debug:
+        msg: >
+          AUDIT_STATUS host={{ inventory_hostname }}
+          wazuh_agent_failed={{ wazuh_service_status.failed | default(false) }}
+
+  handlers:
+    - name: Reload SSHD
+      ansible.builtin.service:
+        name: sshd
+        state: reloaded
