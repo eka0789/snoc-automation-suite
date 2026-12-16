@@ -57,6 +57,60 @@ def init_db() -> None:
             if "mfa_secret" not in ucols:
                 with engine.begin() as conn:
                     conn.execute(text("ALTER TABLE users ADD COLUMN mfa_secret VARCHAR(64)"))
+        if insp.has_table("audit_logs"):
+            acols = {c["name"] for c in insp.get_columns("audit_logs")}
+            with engine.begin() as conn:
+                if "prev_hash" not in acols:
+                    conn.execute(text("ALTER TABLE audit_logs ADD COLUMN prev_hash VARCHAR(64)"))
+                if "entry_hash" not in acols:
+                    conn.execute(text("ALTER TABLE audit_logs ADD COLUMN entry_hash VARCHAR(64)"))
+                conn.execute(text("DROP TRIGGER IF EXISTS prevent_audit_update"))
+                conn.execute(text("DROP TRIGGER IF EXISTS prevent_audit_delete"))
+                rows = conn.execute(text(
+                    "SELECT id, request_id, actor_email, actor_role, site_code, action, "
+                    "resource_type, resource_id, outcome, details_json, prev_hash, entry_hash "
+                    "FROM audit_logs ORDER BY id ASC"
+                )).mappings().all()
+                import hashlib
+                import json
+                prev = "GENESIS"
+                for row in rows:
+                    try:
+                        details_text = json.dumps(
+                            json.loads(row["details_json"]),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        )
+                    except Exception:
+                        details_text = row["details_json"]
+                    prev_hash = prev
+                    raw = "|".join([
+                        prev_hash,
+                        row["request_id"],
+                        row["actor_email"],
+                        row["actor_role"],
+                        row["site_code"],
+                        row["action"],
+                        row["resource_type"],
+                        row["resource_id"],
+                        row["outcome"],
+                        details_text,
+                    ])
+                    entry_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+                    conn.execute(text(
+                        "UPDATE audit_logs SET prev_hash=:prev_hash, entry_hash=:entry_hash WHERE id=:id"
+                    ), {"prev_hash": prev_hash, "entry_hash": entry_hash, "id": row["id"]})
+                    prev = entry_hash
+                conn.execute(text(
+                    "CREATE TRIGGER IF NOT EXISTS prevent_audit_update "
+                    "BEFORE UPDATE ON audit_logs BEGIN "
+                    "SELECT RAISE(ABORT, 'audit_logs are append-only'); END"
+                ))
+                conn.execute(text(
+                    "CREATE TRIGGER IF NOT EXISTS prevent_audit_delete "
+                    "BEFORE DELETE ON audit_logs BEGIN "
+                    "SELECT RAISE(ABORT, 'audit_logs are append-only'); END"
+                ))
 
 
 def get_db() -> Generator[Session, None, None]:

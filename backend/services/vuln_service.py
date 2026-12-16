@@ -237,6 +237,17 @@ def update_capa_action(db: Session, capa_id: int, payload: CapaUpdateIn, user: U
     if not capa:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tindakan CAPA tidak ditemukan")
     enforce_site_access(user, capa.site_code)
+    if payload.status == "CLOSED":
+        if user.role != "MANAGER":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Hanya Manager yang berwenang menutup CAPA (independent verification)",
+            )
+        if not payload.verification_evidence or len(payload.verification_evidence.strip()) < 10:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Bukti verifikasi minimal 10 karakter wajib dilampirkan saat menutup CAPA",
+            )
 
     capa.status = payload.status
     if payload.verification_evidence is not None:

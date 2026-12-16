@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     snoc_webhook_secrets_json: str = Field(default="")
     snoc_enforce_csrf: bool = Field(default=True)
     snoc_hsts_max_age: int = Field(default=31536000, ge=0)
+    snoc_audit_retention_days: int = Field(default=365, ge=30, le=3650)
+    snoc_backup_retention_days: int = Field(default=35, ge=7, le=3650)
+    snoc_rpo_minutes: int = Field(default=60, ge=1, le=10080)
+    snoc_rto_minutes: int = Field(default=240, ge=1, le=10080)
 
     @field_validator("snoc_jwt_secret", "snoc_webhook_hmac_secret")
     @classmethod

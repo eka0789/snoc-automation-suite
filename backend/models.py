@@ -202,6 +202,8 @@ class AuditLog(Base):
     resource_id: Mapped[str] = mapped_column(String(64), nullable=False)
     outcome: Mapped[str] = mapped_column(String(24), nullable=False)  # SUCCESS | DENIED | BLOCKED
     details_json: Mapped[str] = mapped_column(Text, nullable=False)
+    prev_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    entry_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
 
 

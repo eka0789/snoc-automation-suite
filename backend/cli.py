@@ -106,6 +106,10 @@ def cmd_check_config(args: argparse.Namespace) -> int:
             issues.append("SNOC_DB_URL tidak disarankan memakai SQLite di production (gunakan PostgreSQL).")
         if not settings.snoc_redis_url:
             issues.append("SNOC_REDIS_URL belum diisi untuk rate limiter & distributed lock multi-worker.")
+        if not settings.snoc_rpo_minutes or not settings.snoc_rto_minutes:
+            issues.append("RPO dan RTO belum ditetapkan.")
+        if settings.snoc_audit_retention_days < 365:
+            issues.append("Retensi audit direkomendasikan minimal 365 hari sesuai kebijakan organisasi.")
 
     report = {
         "app_env": settings.snoc_app_env,
@@ -117,12 +121,29 @@ def cmd_check_config(args: argparse.Namespace) -> int:
         "metrics_protected": bool(settings.snoc_metrics_token),
         "csrf_enforced": settings.snoc_enforce_csrf,
         "allowed_connector_hosts": sorted(settings.allowed_connector_host_set),
+        "audit_retention_days": settings.snoc_audit_retention_days,
+        "backup_retention_days": settings.snoc_backup_retention_days,
+        "rpo_minutes": settings.snoc_rpo_minutes,
+        "rto_minutes": settings.snoc_rto_minutes,
         "issues": issues,
     }
     print(json.dumps(report, indent=2, ensure_ascii=False))
     if args.strict_prod and issues:
         return 2
     return 0
+
+
+def cmd_verify_audit(args: argparse.Namespace) -> int:
+    init_db()
+    db = SessionLocal()
+    try:
+        report = SnocRepository(db).verify_audit_chain()
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        if not report["valid"]:
+            return 2
+        return 0
+    finally:
+        db.close()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -142,6 +163,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_check = sub.add_parser("check-config", help="Audit kesiapan konfigurasi environment")
     p_check.add_argument("--strict-prod", action="store_true", help="Exit 2 jika ada temuan konfigurasi production")
+    p_verify = sub.add_parser("verify-audit", help="Verifikasi integritas chain audit log")
+    p_verify.set_defaults()
     return parser
 
 
@@ -154,6 +177,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_reset_password(args)
     if args.command == "check-config":
         return cmd_check_config(args)
+    if args.command == "verify-audit":
+        return cmd_verify_audit(args)
     return 1
 
 

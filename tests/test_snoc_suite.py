@@ -1206,15 +1206,22 @@ class SnocAutomationSuiteTests(unittest.TestCase):
             self.assertIsNotNone(closed.json()["closed_at"])
 
     def test_22_mtta_mttr_ola_capa_roster_and_case7_simulator(self) -> None:
-        with self.TestClient(self.app) as spv:
+        with self.TestClient(self.app) as spv, self.TestClient(self.app) as mgr:
             self._login(spv, "supervisor@transcosmos.local")
+            self._login(mgr, "manager@transcosmos.local")
             c7 = spv.post("/api/v1/simulator/run/case7_v4_fullstack_vm_devsecops")
             self.assertEqual(c7.status_code, 200, c7.text)
             self.assertGreaterEqual(c7.json()["metrics"]["vuln_sla_escalated"], 1)
             capa_id = c7.json()["metrics"]["capa_id"]
 
-            # Close ISO 9001 CAPA action cleanly
-            closed_capa = spv.patch(
+            # Supervisor cannot close CAPA; Manager closure requires verification evidence
+            denied_capa = spv.patch(
+                f"/api/v1/capa/{capa_id}",
+                json={"status": "CLOSED", "verification_evidence": "Supervisor attempt"},
+            )
+            self.assertEqual(denied_capa.status_code, 403)
+
+            closed_capa = mgr.patch(
                 f"/api/v1/capa/{capa_id}",
                 json={"status": "CLOSED", "verification_evidence": "Trivy scan pipeline lulus 0 Critical CVE"},
             )
@@ -1256,6 +1263,23 @@ class SnocAutomationSuiteTests(unittest.TestCase):
             self.assertIn("NIST CSF 2.0", rep["markdown_report"])
             self.assertIn("MTTD / MTTA / MTTR", rep["markdown_report"])
             self.assertIn("ISO 9001 CAPA", rep["markdown_report"])
+
+    def test_23_audit_integrity_chain_and_append_only_trigger(self) -> None:
+        with self.TestClient(self.app) as spv:
+            self._login(spv, "supervisor@transcosmos.local")
+            verify = spv.get("/api/v1/ops/audit-integrity")
+            self.assertEqual(verify.status_code, 200)
+            self.assertTrue(verify.json()["valid"], verify.json())
+            self.assertGreaterEqual(verify.json()["entries_checked"], 1)
+
+            from sqlalchemy import text
+            with self.engine.begin() as conn:
+                audit_id = conn.execute(text("SELECT id FROM audit_logs LIMIT 1")).scalar()
+                with self.assertRaises(Exception):
+                    conn.execute(
+                        text("UPDATE audit_logs SET outcome='FORGED' WHERE id=:id"),
+                        {"id": audit_id},
+                    )
 
 
 if __name__ == "__main__":

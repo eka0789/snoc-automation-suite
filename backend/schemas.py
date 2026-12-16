@@ -236,6 +236,8 @@ class AuditLogOut(BaseModel):
     resource_id: str
     outcome: str
     details_json: str
+    prev_hash: Optional[str] = None
+    entry_hash: Optional[str] = None
     created_at: datetime
 
 

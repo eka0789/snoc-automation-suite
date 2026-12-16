@@ -569,7 +569,6 @@ def reset_demo_environment(db: Session, user: User, request_id: str) -> dict:
     db.execute(delete(Alert))
     db.execute(delete(Ticket))
     db.execute(delete(ShiftHandover))
-    db.execute(delete(AuditLog))
     db.commit()
 
     for asset in db.query(Asset).all():

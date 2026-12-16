@@ -1,5 +1,6 @@
 """Deterministic initial seeding for PT Transcosmos Indonesia Semarang & HQ Jakarta demo environment."""
 
+import hashlib
 import os
 from datetime import timedelta
 
@@ -273,19 +274,35 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
             )
         )
 
-        db.add(
-            AuditLog(
-                request_id="seed-init",
-                actor_email="system@transcosmos.local",
-                actor_role="SYSTEM_ENGINE",
-                site_code="ALL",
-                action="BASELINE_SEEDED",
-                resource_type="SYSTEM",
-                resource_id="SNOC-FLOW",
-                outcome="SUCCESS",
-                details_json='{"note": "Baseline operational state initialized"}',
+        if db.scalar(select(func.count(AuditLog.id))) == 0:
+            db.add(
+                AuditLog(
+                    request_id="seed-init",
+                    actor_email="system@transcosmos.local",
+                    actor_role="SYSTEM_ENGINE",
+                    site_code="ALL",
+                    action="BASELINE_SEEDED",
+                    resource_type="SYSTEM",
+                    resource_id="SNOC-FLOW",
+                    outcome="SUCCESS",
+                    details_json='{"note": "Baseline operational state initialized"}',
+                    prev_hash="GENESIS",
+                    entry_hash=hashlib.sha256(
+                        "|".join([
+                            "GENESIS",
+                            "seed-init",
+                            "system@transcosmos.local",
+                            "SYSTEM_ENGINE",
+                            "ALL",
+                            "BASELINE_SEEDED",
+                            "SYSTEM",
+                            "SNOC-FLOW",
+                            "SUCCESS",
+                            '{"note": "Baseline operational state initialized"}',
+                        ]).encode("utf-8")
+                    ).hexdigest(),
+                )
             )
-        )
 
         if db.scalar(select(func.count(DecisionLedgerEntry.id))) == 0:
             rca_text = "Brute-force SSH dari IP pemindai eksternal menuju port publik atau akun deploy."

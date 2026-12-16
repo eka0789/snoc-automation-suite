@@ -1,6 +1,7 @@
 """Parameterized SQLAlchemy repository queries with strict site scoping."""
 
 import json
+import hashlib
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -254,6 +255,24 @@ class SnocRepository:
         outcome: str,
         details: dict,
     ) -> AuditLog:
+        latest = self.db.scalar(
+            select(AuditLog).where(AuditLog.entry_hash.is_not(None)).order_by(AuditLog.id.desc()).limit(1)
+        )
+        prev_hash = latest.entry_hash if latest and latest.entry_hash else "GENESIS"
+        details_text = json.dumps(details, ensure_ascii=False, sort_keys=True)
+        raw = "|".join([
+            prev_hash,
+            request_id,
+            actor_email,
+            actor_role,
+            site_code,
+            action,
+            resource_type,
+            resource_id,
+            outcome,
+            details_text,
+        ])
+        entry_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
         entry = AuditLog(
             request_id=request_id,
             actor_email=actor_email,
@@ -264,6 +283,8 @@ class SnocRepository:
             resource_id=resource_id,
             outcome=outcome,
             details_json=json.dumps(details, ensure_ascii=False),
+            prev_hash=prev_hash,
+            entry_hash=entry_hash,
         )
         self.db.add(entry)
         return entry
@@ -280,6 +301,47 @@ class SnocRepository:
         elif requested_site and requested_site != "ALL":
             stmt = stmt.where(AuditLog.site_code == requested_site)
         return list(self.db.scalars(stmt).all())
+
+    def verify_audit_chain(self) -> dict:
+        entries = list(
+            self.db.scalars(select(AuditLog).order_by(AuditLog.id.asc())).all()
+        )
+        expected_prev = "GENESIS"
+        for entry in entries:
+            if not entry.entry_hash:
+                return {"valid": False, "entries_checked": len(entries), "broken_entry_id": entry.id, "reason": "missing_entry_hash"}
+            if entry.prev_hash != expected_prev:
+                return {
+                    "valid": False,
+                    "entries_checked": len(entries),
+                    "broken_entry_id": entry.id,
+                    "reason": "prev_hash_mismatch",
+                    "expected_prev": expected_prev,
+                    "actual_prev": entry.prev_hash,
+                    "entry_hash": entry.entry_hash,
+                }
+            details_text = entry.details_json
+            try:
+                details_text = json.dumps(json.loads(entry.details_json), ensure_ascii=False, sort_keys=True)
+            except json.JSONDecodeError:
+                pass
+            raw = "|".join([
+                entry.prev_hash,
+                entry.request_id,
+                entry.actor_email,
+                entry.actor_role,
+                entry.site_code,
+                entry.action,
+                entry.resource_type,
+                entry.resource_id,
+                entry.outcome,
+                details_text,
+            ])
+            recomputed = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+            if entry.entry_hash != recomputed:
+                return {"valid": False, "entries_checked": len(entries), "broken_entry_id": entry.id, "reason": "entry_hash_tampered"}
+            expected_prev = entry.entry_hash
+        return {"valid": True, "entries_checked": len(entries), "head_hash": expected_prev}
 
     # --- v2.0 Production Operations: Allowlist CRUD, Watchdog, DLQ & Notifications ---
     def create_allowlist_entry(self, entry_type: str, value: str, description: str) -> AllowlistEntry:

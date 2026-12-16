@@ -120,6 +120,14 @@ def list_audit_logs(
     return repo.list_audit_logs(site_scope=current_user.site_code, requested_site=site, limit=100)
 
 
+@router.get("/ops/audit-integrity")
+def verify_audit_integrity(
+    current_user: User = Depends(require_roles("SUPERVISOR", "MANAGER")),
+    db: Session = Depends(get_db),
+) -> dict:
+    return SnocRepository(db).verify_audit_chain()
+
+
 @router.post("/simulator/run/{case_id}")
 def trigger_case_simulation(
     case_id: str,

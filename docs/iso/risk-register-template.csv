@@ -1,0 +1,5 @@
+Risk ID,Asset/Process,Threat,Vulnerability,Likelihood 1-5,Impact 1-5,Inherent Score,Existing Controls,Residual Likelihood,Residual Impact,Residual Score,Risk Owner,Due Date,Treatment Status,Evidence/Review
+R-001,Audit evidence,Tampering or deletion,Audit records not immutable,3,5,15,Hash chain and append-only SQLite trigger,2,4,8,IT Manager,2027-03-31,IN_PROGRESS,
+R-002,Production database,Ransomware or corruption,Backup/restore process failure,3,5,15,PostgreSQL backup and restore verifier,2,4,8,Platform Lead,2027-03-31,IN_PROGRESS,
+R-003,Operational accounts,Unauthorized access,Weak privilege lifecycle,3,5,15,RBAC MFA password policy,2,3,6,IT Manager,2027-03-31,IN_PROGRESS,
+R-004,External integrations,SSRF or malicious payload,Unvalidated connector targets,3,4,12,HMAC SSRF allowlist anti-replay,2,3,6,Security Lead,2027-03-31,IN_PROGRESS,
