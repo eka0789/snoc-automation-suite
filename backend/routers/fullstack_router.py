@@ -64,9 +64,9 @@ async def universal_webhook_ingest(provider: str, request: Request, db: Session 
     try:
         parsed = json.loads(raw_body.decode("utf-8"))
     except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Payload JSON tidak valid") from exc
+        raise HTTPException(status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422), detail="Payload JSON tidak valid") from exc
     if not isinstance(parsed, dict):
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Payload JSON harus berupa object")
+        raise HTTPException(status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422), detail="Payload JSON harus berupa object")
 
     request_id = getattr(request.state, "request_id", "univ-webhook")
 

@@ -31,7 +31,7 @@ def _severity_to_level(sev: Any) -> int:
 def normalize_alertmanager_payload(payload: dict[str, Any]) -> list[WebhookAlertIn]:
     alerts = payload.get("alerts")
     if not isinstance(alerts, list) or not alerts:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Payload Alertmanager membutuhkan array 'alerts'")
+        raise HTTPException(status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422), detail="Payload Alertmanager membutuhkan array 'alerts'")
     normalized: list[WebhookAlertIn] = []
     for item in alerts:
         labels = item.get("labels", {}) or {}
@@ -172,7 +172,7 @@ def normalize_trivy_payload(payload: dict[str, Any]) -> list[VulnerabilityIn]:
 
     if not findings:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422),
             detail="Tidak ada temuan kerentanan Trivy yang valid dalam payload",
         )
     return findings

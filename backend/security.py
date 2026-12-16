@@ -39,9 +39,10 @@ SENSITIVE_KEYS = {
 
 def validate_password_strength(password: str) -> None:
     """Enforce baseline enterprise password complexity (min 10 chars, upper/lower/digit/symbol)."""
+    code_422 = getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422)
     if len(password) < 10:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=code_422,
             detail="Kata sandi baru minimal harus 10 karakter.",
         )
     if (
@@ -51,7 +52,7 @@ def validate_password_strength(password: str) -> None:
         or not re.search(r"[^A-Za-z0-9]", password)
     ):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=code_422,
             detail="Kata sandi harus mengandung huruf besar, huruf kecil, angka, dan karakter simbol.",
         )
 

@@ -44,3 +44,8 @@ Ubah melalui `SNOC_RPO_MINUTES` dan `SNOC_RTO_MINUTES`, lalu verifikasi dengan d
 ## Control evidence
 
 Evidence tetap harus memiliki bukti eksternal: screenshot, log CI, result test, approval record, meeting minutes, restore report, dan artefak audit.
+
+## Template Terkait
+
+- [Statement of Applicability & ISO 9001 Template](./statement-of-applicability-template.md)
+- [Risk Register Template](./risk-register-template.csv)

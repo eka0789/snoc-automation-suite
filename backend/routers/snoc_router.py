@@ -38,7 +38,7 @@ async def webhook_ingest_alert(request: Request, db: Session = Depends(get_db)) 
     try:
         payload = WebhookAlertIn.model_validate_json(raw_body)
     except ValidationError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=exc.errors())
+        raise HTTPException(status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422), detail=exc.errors())
 
     request_id = getattr(request.state, "request_id", "webhook")
     return ingest_alert(db, payload, request_id=request_id)

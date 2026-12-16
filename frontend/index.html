@@ -806,9 +806,16 @@
           </div>
 
           <div class="card">
-            <div class="card-header">
-              <h3>Immutable Audit Trail (Jejak Aksi Auth, Tiket, Guardrail &amp; Shift)</h3>
+            <div class="card-header card-header-split">
+              <div>
+                <h3>Immutable Audit Trail (Jejak Aksi Auth, Tiket, Guardrail &amp; Shift)</h3>
+                <p class="section-desc">Setiap log ditautkan rantai hash SHA-256 &amp; diproteksi trigger append-only.</p>
+              </div>
+              <button id="verify-audit-btn" type="button" class="btn btn-primary btn-sm hidden">
+                Verifikasi Hash Audit
+              </button>
             </div>
+            <div id="audit-verify-banner" class="inline-alert inline-alert-info hidden"></div>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>

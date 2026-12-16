@@ -63,6 +63,17 @@ def upgrade() -> None:
             "BEFORE DELETE ON audit_logs BEGIN "
             "SELECT RAISE(ABORT, 'audit_logs are append-only'); END"
         ))
+    elif bind.dialect.name == "postgresql":
+        bind.execute(sa.text(
+            "CREATE OR REPLACE FUNCTION prevent_audit_logs_mutation() "
+            "RETURNS trigger LANGUAGE plpgsql AS $$ "
+            "BEGIN RAISE EXCEPTION 'audit_logs are append-only'; END; $$;"
+        ))
+        bind.execute(sa.text(
+            "CREATE TRIGGER prevent_audit_mutation "
+            "BEFORE UPDATE OR DELETE ON audit_logs "
+            "FOR EACH ROW EXECUTE FUNCTION prevent_audit_logs_mutation();"
+        ))
 
 
 def downgrade() -> None:
@@ -74,6 +85,9 @@ def downgrade() -> None:
             batch_op.drop_column("entry_hash")
             batch_op.drop_column("prev_hash")
     else:
+        if bind.dialect.name == "postgresql":
+            bind.execute(sa.text("DROP TRIGGER IF EXISTS prevent_audit_mutation ON audit_logs"))
+            bind.execute(sa.text("DROP FUNCTION IF EXISTS prevent_audit_logs_mutation()"))
         op.drop_constraint("uq_audit_logs_entry_hash", "audit_logs", type_="unique")
         op.drop_column("audit_logs", "entry_hash")
         op.drop_column("audit_logs", "prev_hash")

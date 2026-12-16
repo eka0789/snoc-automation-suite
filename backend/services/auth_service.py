@@ -191,7 +191,7 @@ def change_user_password(
     validate_password_strength(new_password)
     if verify_password(new_password, user.password_hash):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422),
             detail="Kata sandi baru tidak boleh sama dengan kata sandi lama.",
         )
 
@@ -244,7 +244,7 @@ def enable_user_mfa(db: Session, user: User, totp_code: str, request_id: str) ->
             detail="Jalankan inisialisasi MFA (/mfa/setup) terlebih dahulu",
         )
     if not verify_totp_code(user.mfa_secret, totp_code):
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Kode TOTP tidak valid")
+        raise HTTPException(status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422), detail="Kode TOTP tidak valid")
 
     user.mfa_enabled = True
     repo = SnocRepository(db)

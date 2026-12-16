@@ -245,7 +245,7 @@ def update_capa_action(db: Session, capa_id: int, payload: CapaUpdateIn, user: U
             )
         if not payload.verification_evidence or len(payload.verification_evidence.strip()) < 10:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422),
                 detail="Bukti verifikasi minimal 10 karakter wajib dilampirkan saat menutup CAPA",
             )
 
@@ -271,7 +271,7 @@ def update_capa_action(db: Session, capa_id: int, payload: CapaUpdateIn, user: U
     return capa
 
 
-def escalate_overdue_capa(db: datetime, now: datetime, request_id: str, actor_email: str) -> int:
+def escalate_overdue_capa(db: Session, now: datetime, request_id: str, actor_email: str) -> int:
     repo = SnocRepository(db)
     overdue = repo.list_overdue_capa(now)
     for capa in overdue:

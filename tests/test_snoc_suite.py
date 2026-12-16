@@ -1281,6 +1281,37 @@ class SnocAutomationSuiteTests(unittest.TestCase):
                         {"id": audit_id},
                     )
 
+    def test_24_multi_audit_transaction_chain_and_no_silent_rehash(self) -> None:
+        from sqlalchemy import text
+
+        from backend.cli import main as cli_main
+        from backend.database import init_db
+
+        # Within one live app session, run multi-audit workflows and confirm zero broken chain
+        with self.TestClient(self.app) as spv:
+            self._login(spv, "supervisor@transcosmos.local")
+            c5 = spv.post("/api/v1/simulator/run/case5_dlq_and_sla_watchdog")
+            self.assertEqual(c5.status_code, 200)
+            c7 = spv.post("/api/v1/simulator/run/case7_v4_fullstack_vm_devsecops")
+            self.assertEqual(c7.status_code, 200)
+
+            integrity_before = spv.get("/api/v1/ops/audit-integrity")
+            self.assertEqual(integrity_before.status_code, 200)
+            self.assertTrue(integrity_before.json()["valid"], integrity_before.json())
+            head_before = integrity_before.json()["head_hash"]
+
+            # Re-running init_db() must NOT re-hash existing entries or drop append-only triggers
+            init_db()
+            integrity_after = spv.get("/api/v1/ops/audit-integrity")
+            self.assertTrue(integrity_after.json()["valid"])
+            self.assertEqual(integrity_after.json()["head_hash"], head_before)
+
+        with self.engine.begin() as conn:
+            with self.assertRaises(Exception):
+                conn.execute(text("DELETE FROM audit_logs WHERE id=1"))
+
+        self.assertEqual(cli_main(["verify-audit"]), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

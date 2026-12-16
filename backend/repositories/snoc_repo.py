@@ -282,11 +282,13 @@ class SnocRepository:
             resource_type=resource_type,
             resource_id=resource_id,
             outcome=outcome,
-            details_json=json.dumps(details, ensure_ascii=False),
+            details_json=details_text,
             prev_hash=prev_hash,
             entry_hash=entry_hash,
         )
         self.db.add(entry)
+        # Flush immediately so sequential audit writes in the same transaction chain cleanly
+        self.db.flush()
         return entry
 
     def list_audit_logs(

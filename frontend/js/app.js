@@ -903,16 +903,17 @@
     }
   }
 
-  async function closeCapaAction(capaId) {
+  async function updateCapaStatus(capaId, nextStatus) {
     try {
+      const payload = { status: nextStatus };
+      if (nextStatus === "CLOSED") {
+        payload.verification_evidence = "Diverifikasi independen oleh Manager via dashboard";
+      }
       await apiFetch(`/api/v1/capa/${capaId}`, {
         method: "PATCH",
-        body: JSON.stringify({
-          status: "CLOSED",
-          verification_evidence: "Diverifikasi via SNOC-Flow dashboard",
-        }),
+        body: JSON.stringify(payload),
       });
-      showToast(`CAPA #${capaId} ditandai CLOSED.`);
+      showToast(`CAPA #${capaId} diperbarui menjadi ${nextStatus}.`);
       await refreshAllData();
     } catch (err) {
       showToast(err.message, true);
@@ -1024,12 +1025,30 @@
       meta.textContent = `PIC: ${c.pic_email} (${c.owner_team}) • Due: ${String(c.due_date).slice(0, 10)}`;
       card.append(head, meta);
       if (c.status !== "CLOSED" && isSpvOrMgr) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "btn btn-secondary btn-sm";
-        btn.textContent = "Tandai Closed";
-        btn.addEventListener("click", () => closeCapaAction(c.id));
-        card.appendChild(btn);
+        const capaActions = document.createElement("div");
+        capaActions.className = "inline-btn-group";
+        if (c.status === "OPEN") {
+          const progBtn = document.createElement("button");
+          progBtn.type = "button";
+          progBtn.className = "btn btn-secondary btn-sm";
+          progBtn.textContent = "Mulai Progres";
+          progBtn.addEventListener("click", () => updateCapaStatus(c.id, "IN_PROGRESS"));
+          capaActions.appendChild(progBtn);
+        }
+        if (isManager) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "btn btn-primary btn-sm";
+          btn.textContent = "Tandai Closed";
+          btn.addEventListener("click", () => updateCapaStatus(c.id, "CLOSED"));
+          capaActions.appendChild(btn);
+        } else {
+          const note = document.createElement("span");
+          note.className = "cell-sub";
+          note.textContent = "Penutupan butuh verifikasi Manager";
+          capaActions.appendChild(note);
+        }
+        card.appendChild(capaActions);
       }
       capaBox.appendChild(card);
     }
@@ -1082,6 +1101,7 @@
     el("custom-playground-card").classList.toggle("hidden", !isSupervisorOrManager);
     el("run-probes-btn").classList.toggle("hidden", !isSupervisorOrManager);
     el("supervisor-monitor-box").classList.toggle("hidden", !isSupervisorOrManager);
+    el("verify-audit-btn").classList.toggle("hidden", !isSupervisorOrManager);
     el("manager-allowlist-box").classList.toggle("hidden", user.role !== "MANAGER");
 
     refreshAllData();
@@ -1464,6 +1484,20 @@
           : `PERINGATAN INTEGRITAS: Rantai terputus pada entri #${res.broken_entry_id} (${res.reason}).`;
         banner.classList.remove("hidden");
         showToast(res.valid ? "Integritas SHA-256 Hash Chain valid!" : "Ditemukan anomali chain!", !res.valid);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("verify-audit-btn").addEventListener("click", async () => {
+      try {
+        const res = await apiFetch("/api/v1/ops/audit-integrity");
+        const banner = el("audit-verify-banner");
+        banner.textContent = res.valid
+          ? `TERVERIFIKASI UTUH: Seluruh ${res.entries_checked} entri Audit Trail lolos verifikasi SHA-256 (Head: ${String(res.head_hash).slice(0, 16)}...).`
+          : `PERINGATAN INTEGRITAS AUDIT: Rantai terputus pada entri #${res.broken_entry_id} (${res.reason}).`;
+        banner.classList.remove("hidden");
+        showToast(res.valid ? "Integritas Audit Trail valid!" : "Anomali rantai audit ditemukan!", !res.valid);
       } catch (err) {
         showToast(err.message, true);
       }

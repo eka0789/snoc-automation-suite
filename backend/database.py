@@ -64,43 +64,50 @@ def init_db() -> None:
                     conn.execute(text("ALTER TABLE audit_logs ADD COLUMN prev_hash VARCHAR(64)"))
                 if "entry_hash" not in acols:
                     conn.execute(text("ALTER TABLE audit_logs ADD COLUMN entry_hash VARCHAR(64)"))
-                conn.execute(text("DROP TRIGGER IF EXISTS prevent_audit_update"))
-                conn.execute(text("DROP TRIGGER IF EXISTS prevent_audit_delete"))
-                rows = conn.execute(text(
-                    "SELECT id, request_id, actor_email, actor_role, site_code, action, "
-                    "resource_type, resource_id, outcome, details_json, prev_hash, entry_hash "
-                    "FROM audit_logs ORDER BY id ASC"
-                )).mappings().all()
-                import hashlib
-                import json
-                prev = "GENESIS"
-                for row in rows:
-                    try:
-                        details_text = json.dumps(
-                            json.loads(row["details_json"]),
-                            ensure_ascii=False,
-                            sort_keys=True,
-                        )
-                    except Exception:
-                        details_text = row["details_json"]
-                    prev_hash = prev
-                    raw = "|".join([
-                        prev_hash,
-                        row["request_id"],
-                        row["actor_email"],
-                        row["actor_role"],
-                        row["site_code"],
-                        row["action"],
-                        row["resource_type"],
-                        row["resource_id"],
-                        row["outcome"],
-                        details_text,
-                    ])
-                    entry_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
-                    conn.execute(text(
-                        "UPDATE audit_logs SET prev_hash=:prev_hash, entry_hash=:entry_hash WHERE id=:id"
-                    ), {"prev_hash": prev_hash, "entry_hash": entry_hash, "id": row["id"]})
-                    prev = entry_hash
+
+                null_count = int(
+                    conn.execute(text("SELECT COUNT(*) FROM audit_logs WHERE entry_hash IS NULL")).scalar() or 0
+                )
+                if null_count > 0:
+                    conn.execute(text("DROP TRIGGER IF EXISTS prevent_audit_update"))
+                    last_hashed = conn.execute(
+                        text("SELECT entry_hash FROM audit_logs WHERE entry_hash IS NOT NULL ORDER BY id DESC LIMIT 1")
+                    ).scalar()
+                    prev = str(last_hashed) if last_hashed else "GENESIS"
+                    rows = conn.execute(text(
+                        "SELECT id, request_id, actor_email, actor_role, site_code, action, "
+                        "resource_type, resource_id, outcome, details_json "
+                        "FROM audit_logs WHERE entry_hash IS NULL ORDER BY id ASC"
+                    )).mappings().all()
+                    import hashlib
+                    import json
+                    for row in rows:
+                        try:
+                            details_text = json.dumps(
+                                json.loads(row["details_json"]),
+                                ensure_ascii=False,
+                                sort_keys=True,
+                            )
+                        except Exception:
+                            details_text = row["details_json"]
+                        raw = "|".join([
+                            prev,
+                            row["request_id"],
+                            row["actor_email"],
+                            row["actor_role"],
+                            row["site_code"],
+                            row["action"],
+                            row["resource_type"],
+                            row["resource_id"],
+                            row["outcome"],
+                            details_text,
+                        ])
+                        entry_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+                        conn.execute(text(
+                            "UPDATE audit_logs SET prev_hash=:prev_hash, entry_hash=:entry_hash WHERE id=:id"
+                        ), {"prev_hash": prev, "entry_hash": entry_hash, "id": row["id"]})
+                        prev = entry_hash
+
                 conn.execute(text(
                     "CREATE TRIGGER IF NOT EXISTS prevent_audit_update "
                     "BEFORE UPDATE ON audit_logs BEGIN "
