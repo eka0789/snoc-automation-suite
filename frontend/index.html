@@ -162,6 +162,11 @@
           <span>Change, Shadow IT &amp; Keys (v5.0)</span>
           <span id="nav-badge-shadow" class="nav-pill nav-pill-warn tabular">0</span>
         </button>
+        <button type="button" class="nav-item" data-tab="connectors" role="tab" aria-selected="false">
+          <span class="nav-dot" aria-hidden="true"></span>
+          <span>Connectors &amp; Cloud Hub (v6.0)</span>
+          <span id="nav-badge-connectors" class="nav-pill tabular">0</span>
+        </button>
       </nav>
 
       <div class="sidebar-footer">
@@ -391,6 +396,19 @@
               <p class="sim-compare"><strong>Otomasi:</strong> Alert pasca-deploy langsung tertaut ke <code>CHG-xxxx</code>, host tak terdaftar masuk Shadow IT, antrean asinkron ter-drain, &amp; PIR siap unduh.</p>
               <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case8_v5_change_shadow_pir_queue">
                 Jalankan Simulasi 8 (v5.0)
+              </button>
+            </article>
+
+            <article class="sim-card sim-card-wide stagger-6">
+              <div class="sim-top">
+                <span class="badge badge-success">Case 9 (v6.0) &bull; Universal Connectors, Cloud &amp; Network Collector</span>
+                <span class="sim-metric">AWS/CF &bull; PRTG JSONPath &bull; Syslog/SNMP</span>
+              </div>
+              <h4>Multi-Cloud (AWS/Cloudflare) + Dynamic JSONPath + Syslog/SNMP + WAF Guardrail</h4>
+              <p class="sim-compare"><strong>Manual:</strong> Konsol AWS GuardDuty, Cloudflare WAF, PRTG, &amp; switch/router LAN terpisah tanpa CMDB atau blokir lintas vendor.</p>
+              <p class="sim-compare"><strong>Otomasi:</strong> Cloud CMDB tersinkron otomatis, webhook PRTG dipetakan dinamis via JSONPath, Syslog link-down terkorelasi, &amp; Guardrail Cloudflare WAF siap disetujui.</p>
+              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case9_v6_universal_connectors_cloud_network">
+                Jalankan Simulasi 9 (v6.0)
               </button>
             </article>
           </div>
@@ -940,6 +958,8 @@
                   <option value="HTTP">HTTP / API</option>
                   <option value="TCP">TCP / Database</option>
                   <option value="SSL">SSL / TLS Cert</option>
+                  <option value="DNS">DNS Resolution</option>
+                  <option value="ICMP_PING">ICMP Ping LAN/WAN</option>
                   <option value="K8S_POD">Kubernetes Pod</option>
                 </select>
                 <input id="mon-endpoint" type="text" required class="text-input" placeholder="https://10.40.1.25/health atau 10.40.2.30:5432">
@@ -1095,6 +1115,142 @@
             </div>
           </div>
         </section>
+
+        <!-- TAB 9: UNIVERSAL CONNECTOR HUB & CLOUD/NETWORK INTEGRATIONS (v6.0) -->
+        <section id="tab-connectors" class="tab-panel hidden">
+          <div class="inline-alert inline-alert-info">
+            <div>
+              <strong>Universal Connector Hub (Network, Cloud &amp; Custom Services):</strong>
+              Hubungkan perangkat network fisik (MikroTik/Cisco/FortiGate via Syslog/SNMP &amp; REST), layanan cloud (AWS, Azure, GCP, Cloudflare), Telegram, atau webhook JSON apa pun dengan enkripsi secret Fernet &amp; JSONPath Mapper tanpa kode baru.
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Daftar Konektor &amp; Status Kesehatan</h3>
+              <p class="section-desc">Setiap konektor memiliki batas isolasi site, proteksi anti-SSRF outbound, serta uji koneksi (Test Connection).</p>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Slug &amp; Nama</th>
+                    <th>Kategori / Driver</th>
+                    <th>Arah &amp; Site</th>
+                    <th>Endpoint &amp; Auth</th>
+                    <th>Kesehatan</th>
+                    <th>Kontrol</th>
+                  </tr>
+                </thead>
+                <tbody id="connectors-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="two-col-grid">
+            <div id="supervisor-connector-box" class="card hidden">
+              <div class="card-header">
+                <h3>Daftarkan Konektor Baru (Supervisor / Manager)</h3>
+                <p class="section-desc">Kredensial/token dienkripsi Fernet di database dan tidak pernah ditampilkan ulang via API.</p>
+              </div>
+              <form id="connector-create-form" class="stack-sm">
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="conn-slug">Slug URL Unik</label>
+                    <input id="conn-slug" type="text" required pattern="^[a-z0-9][a-z0-9_-]*$" class="text-input" placeholder="mis. uptime-kuma-hq">
+                  </div>
+                  <div class="form-group">
+                    <label for="conn-name">Nama Layanan / Perangkat</label>
+                    <input id="conn-name" type="text" required class="text-input" placeholder="mis. Uptime Kuma / Core Router">
+                  </div>
+                </div>
+                <div class="form-row-3">
+                  <div class="form-group">
+                    <label for="conn-category">Kategori</label>
+                    <select id="conn-category" class="select-input">
+                      <option value="NETWORK_DEVICE">NETWORK_DEVICE</option>
+                      <option value="CLOUD_PROVIDER">CLOUD_PROVIDER</option>
+                      <option value="SECURITY_EDR">SECURITY_EDR</option>
+                      <option value="ITSM_CHATOPS">ITSM_CHATOPS</option>
+                      <option value="CUSTOM_WEBHOOK">CUSTOM_WEBHOOK</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="conn-driver">Vendor Driver</label>
+                    <select id="conn-driver" class="select-input">
+                      <option value="GENERIC_WEBHOOK">GENERIC_WEBHOOK (JSONPath)</option>
+                      <option value="MIKROTIK_REST">MIKROTIK_REST</option>
+                      <option value="FORTIGATE">FORTIGATE</option>
+                      <option value="CLOUDFLARE_WAF">CLOUDFLARE_WAF</option>
+                      <option value="AWS_CLOUD">AWS_CLOUD</option>
+                      <option value="AZURE_CLOUD">AZURE_CLOUD</option>
+                      <option value="GCP_CLOUD">GCP_CLOUD</option>
+                      <option value="TELEGRAM">TELEGRAM</option>
+                      <option value="SYSLOG_SNMP">SYSLOG_SNMP</option>
+                      <option value="GLPI">GLPI</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="conn-site">Site Scope</label>
+                    <select id="conn-site" class="select-input">
+                      <option value="SEMARANG">SEMARANG</option>
+                      <option value="HQ_JAKARTA">HQ_JAKARTA</option>
+                      <option value="ALL">ALL (Manager Only)</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="conn-url">Endpoint URL Outbound (HTTPS opsional)</label>
+                    <input id="conn-url" type="text" class="text-input" placeholder="https://api.service-anda.co.id">
+                  </div>
+                  <div class="form-group">
+                    <label for="conn-auth">Metode Auth &amp; Secret/Token</label>
+                    <select id="conn-auth" class="select-input">
+                      <option value="BEARER">BEARER</option>
+                      <option value="API_KEY">API_KEY</option>
+                      <option value="BASIC">BASIC</option>
+                      <option value="HMAC">HMAC</option>
+                      <option value="NONE">NONE</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="conn-secret">Secret / API Token / Password (Opsional, dienkripsi saat disimpan)</label>
+                  <input id="conn-secret" type="password" autocomplete="off" class="text-input" placeholder="Biarkan kosong jika tidak ada">
+                </div>
+                <div class="form-group">
+                  <label for="conn-mapping">JSONPath Field Mapping / Metadata JSON</label>
+                  <input id="conn-mapping" type="text" class="text-input" value='{"host":"$.device.name","title":"$.message","severity":"$.severity"}' placeholder='{"host":"$.device.name","title":"$.message","severity":"$.severity"}'>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Simpan &amp; Daftarkan Konektor</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>Endpoint Siap Pakai (Cloud, Network &amp; Collector)</h3>
+                <p class="section-desc">Autentikasi menggunakan <code>X-Webhook-Signature</code> (HMAC) atau <code>X-API-Key</code>.</p>
+              </div>
+              <pre class="code-preview">Cloud Native Webhooks:
+  POST /api/v1/ingest/universal/aws         (GuardDuty, CloudWatch, SNS)
+  POST /api/v1/ingest/universal/azure       (Azure Monitor, Defender)
+  POST /api/v1/ingest/universal/gcp         (Cloud Monitoring, SCC, PubSub)
+  POST /api/v1/ingest/universal/cloudflare  (WAF, DDoS Edge, Origin Health)
+  POST /api/v1/ingest/universal/syslog_snmp (Router/Switch/Firewall Collector)
+
+Dynamic JSONPath Webhook (Layanan Apa Pun):
+  POST /api/v1/ingest/connector/{slug}
+
+Cloud CMDB &amp; Bidirectional ITSM Sync:
+  POST /api/v1/ingest/cloud-cmdb/{aws|azure|gcp|cloudflare}
+  POST /api/v1/ingest/itsm-sync             (Jira/ServiceNow/GLPI &harr; SNOC)
+
+Remote Site Collector CLI (Cabang di balik NAT):
+  python automation/snoc_collector.py --site SEMARANG --targets 10.10.0.1:443</pre>
+            </div>
+          </div>
+        </section>
       </main>
     </div>
   </div>
@@ -1156,6 +1312,9 @@
               <label for="gr-action-type">Jenis Aksi</label>
               <select id="gr-action-type" class="select-input">
                 <option value="BLOCK_IP_FORTIGATE">Blokir IP di FortiGate</option>
+                <option value="BLOCK_IP_MIKROTIK">Blokir IP di MikroTik RouterOS</option>
+                <option value="BLOCK_IP_CLOUDFLARE_WAF">Blokir IP di Cloudflare WAF</option>
+                <option value="ISOLATE_CLOUD_INSTANCE">Isolasi Cloud Instance / SG</option>
                 <option value="ISOLATE_HOST_EDR">Isolasi Host via EDR</option>
                 <option value="DISABLE_AD_ACCOUNT">Nonaktifkan Akun AD</option>
               </select>

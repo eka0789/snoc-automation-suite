@@ -35,6 +35,10 @@
       title: "ITIL Change Correlation, Shadow IT, API Keys & WORM Archive (v5.0)",
       subtitle: "Lacak deploy CI/CD, deteksi aset tak terdaftar (Shadow IT), API key ber-scope, serta ekspor WORM ISO 27001",
     },
+    connectors: {
+      title: "Universal Connector Hub, Multi-Cloud & Network Collector (v6.0)",
+      subtitle: "Hubungkan perangkat jaringan, cloud AWS/Azure/GCP/Cloudflare, JSONPath webhook, & remote site collector",
+    },
   };
 
   let liveEventSource = null;
@@ -215,6 +219,7 @@
     el("nav-badge-guardrails").textContent = String(summary.pending_guardrails);
     el("nav-badge-vulns").textContent = String(summary.vulns_critical_high || 0);
     el("nav-badge-shadow").textContent = String(summary.shadow_assets_unmanaged || 0);
+    el("nav-badge-connectors").textContent = String(summary.connectors_active || 0);
 
     el("kpi-mtta-mttr").textContent = `${summary.mtta_minutes || 0} / ${summary.mttr_minutes || 0}`;
     el("kpi-mtta-mttr-sub").textContent = `MTTD ${summary.mttd_minutes || 0} mnt • OLA ${summary.ola_compliance_pct || 100}%`;
@@ -636,12 +641,14 @@
       ]);
       renderFullstackV4(monitors, vulns, capas, roster);
 
-      const [changes, shadows] = await Promise.all([
+      const [changes, shadows, connectors] = await Promise.all([
         apiFetch(`/api/v1/changes${q}`),
         apiFetch(`/api/v1/ops/shadow-assets${q}`),
+        apiFetch(`/api/v1/connectors${q}`),
       ]);
       const apiKeys = state.user && state.user.role === "MANAGER" ? await apiFetch("/api/v1/auth/api-keys") : [];
       renderEnterpriseV5(changes, shadows, apiKeys);
+      renderConnectorsV6(connectors);
     } catch (err) {
       el("global-error-text").textContent = err.message;
       errBanner.classList.remove("hidden");
@@ -1195,6 +1202,117 @@
     }
   }
 
+  async function testConnector(connId) {
+    try {
+      const res = await apiFetch(`/api/v1/connectors/${connId}/test`, { method: "POST" });
+      showToast(`Test konektor '${res.slug}': ${res.last_health_status} — ${res.last_health_message || ""}`);
+      await refreshAllData();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async function toggleConnector(connId, nextEnabled) {
+    try {
+      const res = await apiFetch(`/api/v1/connectors/${connId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ is_enabled: nextEnabled }),
+      });
+      showToast(`Konektor '${res.slug}' ${res.is_enabled ? "diaktifkan" : "dinonaktifkan"}.`);
+      await refreshAllData();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async function deleteConnectorItem(connId, slug) {
+    try {
+      await apiFetch(`/api/v1/connectors/${connId}`, { method: "DELETE" });
+      showToast(`Konektor '${slug}' dihapus.`);
+      await refreshAllData();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  function renderConnectorsV6(connectors) {
+    const body = el("connectors-tbody");
+    body.replaceChildren();
+    const isSpvOrMgr = state.user && (state.user.role === "SUPERVISOR" || state.user.role === "MANAGER");
+    const isManager = state.user && state.user.role === "MANAGER";
+
+    for (const c of connectors) {
+      const tr = document.createElement("tr");
+
+      const tdSlug = document.createElement("td");
+      const slugStrong = document.createElement("strong");
+      slugStrong.textContent = c.slug;
+      const nameSub = document.createElement("span");
+      nameSub.className = "cell-sub";
+      nameSub.textContent = c.name;
+      tdSlug.append(slugStrong, nameSub);
+
+      const tdDrv = document.createElement("td");
+      tdDrv.appendChild(makeBadge(c.vendor_driver, "info"));
+      const catSub = document.createElement("span");
+      catSub.className = "cell-sub";
+      catSub.textContent = c.category;
+      tdDrv.appendChild(catSub);
+
+      const tdDir = document.createElement("td");
+      tdDir.textContent = `${c.direction} • ${c.site_code}`;
+
+      const tdEp = document.createElement("td");
+      tdEp.textContent = `${c.endpoint_url || "(Inbound / Webhook)"} • Auth: ${c.auth_type}${c.has_secret ? " (Encrypted)" : ""}`;
+
+      const tdHealth = document.createElement("td");
+      const hVar = c.last_health_status === "HEALTHY" || c.last_health_status === "DRY_RUN_OK"
+        ? "success"
+        : (c.last_health_status === "ERROR" ? "danger" : "warn");
+      tdHealth.appendChild(makeBadge(c.is_enabled ? c.last_health_status : "DISABLED", c.is_enabled ? hVar : "neutral"));
+      if (c.last_health_message) {
+        const msgSub = document.createElement("span");
+        msgSub.className = "cell-sub";
+        msgSub.textContent = c.last_health_message;
+        tdHealth.appendChild(msgSub);
+      }
+
+      const tdCtrl = document.createElement("td");
+      if (isSpvOrMgr) {
+        const wrap = document.createElement("div");
+        wrap.className = "inline-btn-group";
+        const testBtn = document.createElement("button");
+        testBtn.type = "button";
+        testBtn.className = "btn btn-secondary btn-sm";
+        testBtn.textContent = "Test";
+        testBtn.addEventListener("click", () => testConnector(c.id));
+        wrap.appendChild(testBtn);
+
+        const togBtn = document.createElement("button");
+        togBtn.type = "button";
+        togBtn.className = "btn btn-secondary btn-sm";
+        togBtn.textContent = c.is_enabled ? "Nonaktifkan" : "Aktifkan";
+        togBtn.addEventListener("click", () => toggleConnector(c.id, !c.is_enabled));
+        wrap.appendChild(togBtn);
+
+        if (isManager) {
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "btn btn-danger-outline btn-sm";
+          delBtn.textContent = "Hapus";
+          delBtn.addEventListener("click", () => deleteConnectorItem(c.id, c.slug));
+          wrap.appendChild(delBtn);
+        }
+        tdCtrl.appendChild(wrap);
+      } else {
+        tdCtrl.textContent = "Read-Only";
+      }
+
+      tr.append(tdSlug, tdDrv, tdDir, tdEp, tdHealth, tdCtrl);
+      body.appendChild(tr);
+    }
+  }
+
   function startSseStream() {
     if (liveEventSource) liveEventSource.close();
     if (typeof EventSource === "undefined") return;
@@ -1250,6 +1368,7 @@
     el("run-probes-btn").classList.toggle("hidden", !isSupervisorOrManager);
     el("supervisor-monitor-box").classList.toggle("hidden", !isSupervisorOrManager);
     el("supervisor-change-box").classList.toggle("hidden", !isSupervisorOrManager);
+    el("supervisor-connector-box").classList.toggle("hidden", !isSupervisorOrManager);
     el("verify-audit-btn").classList.toggle("hidden", !isSupervisorOrManager);
     el("manager-allowlist-box").classList.toggle("hidden", user.role !== "MANAGER");
     el("manager-enterprise-box").classList.toggle("hidden", user.role !== "MANAGER");
@@ -1775,6 +1894,43 @@
         a.remove();
         URL.revokeObjectURL(url);
         showToast(`Arsip WORM (${res.records_count} entri, SHA-256: ${String(res.archive_sha256).slice(0, 12)}...) diunduh.`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("connector-create-form").addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      let mappingObj = {};
+      const rawMap = el("conn-mapping").value.trim();
+      if (rawMap) {
+        try {
+          mappingObj = JSON.parse(rawMap);
+        } catch {
+          showToast("Format JSONPath Mapping tidak valid (harus JSON object).", true);
+          return;
+        }
+      }
+      try {
+        const created = await apiFetch("/api/v1/connectors", {
+          method: "POST",
+          body: JSON.stringify({
+            slug: el("conn-slug").value.trim().toLowerCase(),
+            name: el("conn-name").value.trim(),
+            category: el("conn-category").value,
+            vendor_driver: el("conn-driver").value,
+            direction: "BIDIRECTIONAL",
+            site_code: el("conn-site").value,
+            endpoint_url: el("conn-url").value.trim(),
+            auth_type: el("conn-auth").value,
+            secret_value: el("conn-secret").value.trim() || null,
+            mapping: mappingObj,
+            is_enabled: true,
+          }),
+        });
+        el("connector-create-form").reset();
+        showToast(`Konektor '${created.slug}' berhasil didaftarkan.`);
+        await refreshAllData();
       } catch (err) {
         showToast(err.message, true);
       }

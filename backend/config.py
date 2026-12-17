@@ -75,6 +75,16 @@ class Settings(BaseSettings):
         default='{"SNOC-Managers":"MANAGER","SNOC-Supervisors":"SUPERVISOR","SNOC-L1":"L1_OPERATOR"}'
     )
 
+    # v6.0 Universal Connector Hub, Multi-Vendor Network & Cloud Adapters
+    snoc_connector_enc_key: str = Field(default="")
+    snoc_telegram_bot_token: str = Field(default="")
+    snoc_telegram_chat_id: str = Field(default="")
+    snoc_cloudflare_api_token: str = Field(default="")
+    snoc_cloudflare_zone_id: str = Field(default="")
+    snoc_mikrotik_api_url: str = Field(default="")
+    snoc_mikrotik_username: str = Field(default="")
+    snoc_mikrotik_password: str = Field(default="")
+
     @field_validator("snoc_jwt_secret", "snoc_webhook_hmac_secret")
     @classmethod
     def reject_placeholder_secrets(cls, value: str) -> str:

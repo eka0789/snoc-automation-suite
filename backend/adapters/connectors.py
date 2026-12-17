@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from backend.config import get_settings
 from backend.repositories.snoc_repo import SnocRepository
-from backend.security import validate_outbound_url
+from backend.security import decrypt_connector_secret, validate_outbound_url
 
 logger = logging.getLogger("snoc_adapters")
 
@@ -148,6 +148,29 @@ class ChatOpsNotifierAdapter:
                 logger.warning("ChatOps live delivery failed, queued to DLQ: %s", exc)
                 return "FAILED_TO_DLQ"
 
+        # Optional Telegram Bot API delivery in LIVE mode
+        tg_conn = repo.find_active_outbound_connector("TELEGRAM", site_code)
+        tg_token = settings.snoc_telegram_bot_token.strip()
+        tg_chat_id = settings.snoc_telegram_chat_id.strip()
+        if not tg_token and tg_conn and tg_conn.secret_encrypted:
+            tg_token = decrypt_connector_secret(tg_conn.secret_encrypted)
+        if not tg_chat_id and tg_conn:
+            try:
+                import json as _json
+                tg_chat_id = str((_json.loads(tg_conn.mapping_json) or {}).get("chat_id", "")).strip()
+            except Exception:  # noqa: BLE001
+                tg_chat_id = ""
+        if mode == "LIVE" and tg_token and tg_chat_id:
+            try:
+                tg_url = _validate_connector_url(f"https://api.telegram.org/bot{tg_token}/sendMessage", settings)
+                with httpx.Client(timeout=5.0, verify=_build_httpx_verify(settings)) as client:
+                    resp = client.post(tg_url, json={"chat_id": tg_chat_id, "text": f"[{severity}] ({site_code}) {title}\n{summary[:600]}"})
+                    resp.raise_for_status()
+                repo.create_notification_log(site_code, f"telegram:{tg_chat_id}", severity, title, summary, "LIVE", "SENT")
+                return "SENT"
+            except Exception as exc:  # noqa: BLE001
+                repo.create_dlq_event("TELEGRAM_NOTIFY", site_code, "Telegram Bot API", {"chat_id": tg_chat_id, "title": title}, str(exc))
+
         repo.create_notification_log(site_code, channel, severity, title, summary, "DRY_RUN", "DRY_RUN_LOGGED")
         return "DRY_RUN_LOGGED"
 
@@ -174,6 +197,76 @@ class FortiGateContainmentAdapter:
             "operation": operation,
             "ttl_hours": ttl_hours,
         }
+
+        if mode == "LIVE" and action_type == "BLOCK_IP_MIKROTIK":
+            mt_conn = repo.find_active_outbound_connector("MIKROTIK_REST", site_code)
+            mt_url = (mt_conn.endpoint_url if mt_conn else "") or settings.snoc_mikrotik_api_url
+            if mt_url:
+                try:
+                    safe_mt = _validate_connector_url(mt_url, settings).rstrip("/")
+                    mt_user = settings.snoc_mikrotik_username or "snoc-api"
+                    mt_pass = decrypt_connector_secret(mt_conn.secret_encrypted) if (mt_conn and mt_conn.secret_encrypted) else settings.snoc_mikrotik_password
+                    with httpx.Client(timeout=8.0, verify=_build_httpx_verify(settings), auth=(mt_user, mt_pass)) as client:
+                        if operation == "EXECUTE":
+                            r = client.put(
+                                f"{safe_mt}/rest/ip/firewall/address-list",
+                                json={"list": "SNOC_AUTO_BLOCK", "address": target, "timeout": f"{ttl_hours}h", "comment": f"SNOC site={site_code}"},
+                            )
+                            r.raise_for_status()
+                        else:
+                            r = client.post(
+                                f"{safe_mt}/rest/ip/firewall/address-list/print",
+                                json={".proplist": [".id", "address"], "?address": target},
+                            )
+                            if r.status_code == 200 and isinstance(r.json(), list):
+                                for entry in r.json():
+                                    if entry.get(".id"):
+                                        client.delete(f"{safe_mt}/rest/ip/firewall/address-list/{entry['.id']}")
+                    return "LIVE_EXECUTED"
+                except Exception as exc:  # noqa: BLE001
+                    repo.create_dlq_event(f"CONTAINMENT_{operation}", site_code, "MikroTik RouterOS REST", payload, str(exc))
+                    return "QUEUED_TO_DLQ"
+
+        if mode == "LIVE" and action_type == "BLOCK_IP_CLOUDFLARE_WAF":
+            cf_conn = repo.find_active_outbound_connector("CLOUDFLARE_WAF", site_code)
+            cf_token = (decrypt_connector_secret(cf_conn.secret_encrypted) if (cf_conn and cf_conn.secret_encrypted) else "") or settings.snoc_cloudflare_api_token
+            cf_zone = settings.snoc_cloudflare_zone_id.strip()
+            if not cf_zone and cf_conn:
+                try:
+                    import json as _json
+                    cf_zone = str((_json.loads(cf_conn.mapping_json) or {}).get("zone_id", "")).strip()
+                except Exception:  # noqa: BLE001
+                    cf_zone = ""
+            if cf_token and cf_zone:
+                try:
+                    cf_base = _validate_connector_url(f"https://api.cloudflare.com/client/v4/zones/{quote(cf_zone)}/firewall/access_rules/rules", settings)
+                    cf_headers = {"Authorization": f"Bearer {cf_token}"}
+                    with httpx.Client(timeout=8.0, verify=_build_httpx_verify(settings)) as client:
+                        if operation == "EXECUTE":
+                            r = client.post(cf_base, headers=cf_headers, json={"mode": "block", "configuration": {"target": "ip", "value": target}, "notes": f"SNOC-Flow site={site_code} ttl={ttl_hours}h"})
+                            r.raise_for_status()
+                        else:
+                            listed = client.get(f"{cf_base}?configuration.value={quote(target)}", headers=cf_headers)
+                            if listed.status_code == 200:
+                                for rule in listed.json().get("result", []):
+                                    if rule.get("id"):
+                                        client.delete(f"{cf_base}/{rule['id']}", headers=cf_headers)
+                    return "LIVE_EXECUTED"
+                except Exception as exc:  # noqa: BLE001
+                    repo.create_dlq_event(f"CONTAINMENT_{operation}", site_code, "Cloudflare WAF API", payload, str(exc))
+                    return "QUEUED_TO_DLQ"
+
+        if mode == "LIVE" and action_type == "ISOLATE_CLOUD_INSTANCE":
+            for drv in ("AWS_CLOUD", "AZURE_CLOUD", "GCP_CLOUD", "GENERIC_WEBHOOK"):
+                cloud_conn = repo.find_active_outbound_connector(drv, site_code)
+                if cloud_conn and cloud_conn.endpoint_url:
+                    try:
+                        hdrs = {"Authorization": f"Bearer {decrypt_connector_secret(cloud_conn.secret_encrypted)}"} if cloud_conn.secret_encrypted else None
+                        _post_json_safe(cloud_conn.endpoint_url, payload, headers=hdrs)
+                        return "LIVE_EXECUTED"
+                    except Exception as exc:  # noqa: BLE001
+                        repo.create_dlq_event(f"CONTAINMENT_{operation}", site_code, f"Cloud Driver ({drv})", payload, str(exc))
+                        return "QUEUED_TO_DLQ"
 
         if mode == "LIVE" and settings.snoc_fortigate_api_url:
             try:

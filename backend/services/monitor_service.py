@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import platform
+import re
 import socket
 import ssl
+import subprocess
 import time
 import uuid
 from datetime import datetime, timezone
@@ -28,13 +31,18 @@ def _validate_monitor_endpoint(target_type: str, target_endpoint: str) -> None:
             allow_http_dev=False,
             allowed_internal_hosts=settings.allowed_connector_host_set,
         )
-    elif target_type in {"TCP", "SSL"}:
+    elif target_type in {"TCP", "SSL", "DNS", "ICMP_PING"}:
         # Format: host:port or hostname
         raw_host = target_endpoint.split("://")[-1].split("/")[0].split(":")[0].strip().lower()
-        if not raw_host or raw_host in {"localhost", "169.254.169.254", "metadata.google.internal"}:
+        if not raw_host or raw_host in {"localhost", "169.254.169.254", "metadata.google.internal"} or raw_host.startswith("127.") or raw_host == "::1":
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Target TCP/SSL diblokir oleh kebijakan anti-SSRF",
+                detail="Target network probe diblokir oleh kebijakan anti-SSRF",
+            )
+        if not re.fullmatch(r"[a-z0-9._-]+", raw_host):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Format host probe network tidak valid",
             )
 
 
@@ -168,6 +176,29 @@ def _probe_single_live(monitor: SyntheticMonitor) -> tuple[str, int, int | None,
             return "HEALTHY", latency, days_left, None
         return "HEALTHY", latency, None, None
 
+    if monitor.target_type == "DNS":
+        hostname = monitor.target_endpoint.split("://")[-1].split("/")[0].split(":")[0].strip()
+        socket.getaddrinfo(hostname, None)
+        latency = int((time.monotonic() - t0) * 1000)
+        return "HEALTHY", latency, None, None
+
+    if monitor.target_type == "ICMP_PING":
+        hostname = monitor.target_endpoint.split("://")[-1].split("/")[0].split(":")[0].strip()
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", hostname):
+            return "DOWN", 0, None, "Hostname ping tidak valid"
+        flag = "-n" if platform.system().lower().startswith("win") else "-c"
+        proc = subprocess.run(
+            ["ping", flag, "1", hostname],
+            capture_output=True,
+            text=True,
+            timeout=max(timeout_sec + 1.0, 2.0),
+            shell=False,
+        )
+        latency = int((time.monotonic() - t0) * 1000)
+        if proc.returncode != 0:
+            return "DOWN", latency, None, f"ICMP ping ke {hostname} gagal (exit {proc.returncode})"
+        return "HEALTHY", latency, None, None
+
     return "HEALTHY", 25, None, None
 
 
@@ -178,6 +209,10 @@ def _rule_for_monitor(target_type: str) -> tuple[str, int, str]:
         return "SYNTH-TCP-DOWN", 12, "TCP/Database Port Probe"
     if target_type == "SSL":
         return "SYNTH-SSL-EXPIRY", 9, "TLS Certificate Watch"
+    if target_type == "DNS":
+        return "SYNTH-DNS-FAIL", 11, "DNS Resolution Probe"
+    if target_type == "ICMP_PING":
+        return "SYNTH-ICMP-UNREACHABLE", 12, "Network ICMP Prober"
     if target_type == "K8S_POD":
         return "K8S-POD-CRASHLOOP", 10, "Kubernetes Control Plane"
     return "CLOUD-IAM-ANOMALY", 10, "Cloud Health Check"

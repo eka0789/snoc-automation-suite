@@ -25,6 +25,7 @@ from backend.schemas import (
     VulnerabilityUpdateIn,
 )
 from backend.security import get_current_user, require_roles, verify_webhook_hmac
+from backend.routers.enterprise_router import _extract_machine_auth
 from backend.services.monitor_service import (
     create_synthetic_monitor,
     run_synthetic_probes,
@@ -40,9 +41,14 @@ from backend.services.vuln_service import (
 )
 from backend.services.webhook_normalizer import (
     normalize_alertmanager_payload,
+    normalize_aws_payload,
+    normalize_azure_payload,
+    normalize_cloudflare_payload,
+    normalize_gcp_payload,
     normalize_grafana_payload,
     normalize_kubernetes_payload,
     normalize_sentinel_siem_payload,
+    normalize_syslog_snmp_payload,
     normalize_trivy_payload,
 )
 
@@ -51,14 +57,15 @@ router = APIRouter(prefix="/api/v1", tags=["fullstack-v4"])
 
 @router.post("/ingest/universal/{provider}", status_code=status.HTTP_202_ACCEPTED)
 async def universal_webhook_ingest(provider: str, request: Request, db: Session = Depends(get_db)) -> dict:
-    """Ingest native payloads from Alertmanager, Grafana, Sentinel/SIEM, Kubernetes/Falco, or Trivy."""
+    """Ingest native payloads from Alertmanager, Grafana, Sentinel, K8s, Trivy, AWS, Azure, GCP, Cloudflare, or Syslog/SNMP."""
     raw_body = await request.body()
     prov = provider.strip().lower()
-    verify_webhook_hmac(
+    _extract_machine_auth(
+        request,
         raw_body,
-        request.headers.get("X-Webhook-Signature"),
-        request.headers.get("X-Webhook-Timestamp"),
-        source_header=request.headers.get("X-Webhook-Source") or prov,
+        db,
+        required_scope="ingest:alert",
+        hmac_source=prov,
     )
 
     try:
@@ -98,12 +105,20 @@ async def universal_webhook_ingest(provider: str, request: Request, db: Session 
         "grafana": normalize_grafana_payload,
         "sentinel": normalize_sentinel_siem_payload,
         "kubernetes": normalize_kubernetes_payload,
+        "aws": normalize_aws_payload,
+        "azure": normalize_azure_payload,
+        "gcp": normalize_gcp_payload,
+        "cloudflare": normalize_cloudflare_payload,
+        "syslog_snmp": normalize_syslog_snmp_payload,
     }
     norm_fn = normalizers.get(prov)
     if not norm_fn:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Provider '{provider}' tidak didukung (gunakan: alertmanager, grafana, sentinel, kubernetes, trivy)",
+            detail=(
+                f"Provider '{provider}' tidak didukung "
+                "(gunakan: alertmanager, grafana, sentinel, kubernetes, trivy, aws, azure, gcp, cloudflare, syslog_snmp)"
+            ),
         )
 
     alerts = norm_fn(parsed)

@@ -21,6 +21,7 @@ from backend.distributed import DistributedLock
 from backend.models import (
     Alert,
     CapaAction,
+    ConnectorEndpoint,
     DeadLetterEvent,
     GuardrailAction,
     ShadowAssetFinding,
@@ -29,6 +30,7 @@ from backend.models import (
     VulnerabilityFinding,
 )
 from backend.routers.auth_router import router as auth_router
+from backend.routers.connector_router import router as connector_router
 from backend.routers.enterprise_router import router as enterprise_router
 from backend.routers.fullstack_router import router as fullstack_router
 from backend.routers.guardrail_router import router as guardrail_router
@@ -90,7 +92,7 @@ async def lifespan(_app: FastAPI):
 _settings = get_settings()
 app = FastAPI(
     title="SNOC-Flow Automation Suite",
-    version="5.0.0",
+    version="6.0.0",
     docs_url=None if _settings.is_production else "/api/docs",
     openapi_url=None if _settings.is_production else "/openapi.json",
     redoc_url=None,
@@ -247,6 +249,7 @@ def prometheus_metrics(request: Request) -> Response:
     g_capa_od = Gauge("snoc_capa_overdue", "Overdue ISO 9001 CAPA items", registry=registry)
     g_shadow = Gauge("snoc_shadow_assets_unmanaged", "Detected unmanaged Shadow IT hosts", registry=registry)
     g_qdepth = Gauge("snoc_ingest_queue_depth", "Pending items in async alert ingestion queue", registry=registry)
+    g_conn = Gauge("snoc_connectors_active", "Enabled Universal Connector endpoints", registry=registry)
 
     db = SessionLocal()
     try:
@@ -286,6 +289,7 @@ def prometheus_metrics(request: Request) -> Response:
             int(db.scalar(select(func.count(ShadowAssetFinding.id)).where(ShadowAssetFinding.status == "UNMANAGED")) or 0)
         )
         g_qdepth.set(int(get_queue_depth()))
+        g_conn.set(int(db.scalar(select(func.count(ConnectorEndpoint.id)).where(ConnectorEndpoint.is_enabled.is_(True))) or 0))
     finally:
         db.close()
 
@@ -298,6 +302,7 @@ app.include_router(guardrail_router)
 app.include_router(ops_router)
 app.include_router(fullstack_router)
 app.include_router(enterprise_router)
+app.include_router(connector_router)
 
 if FRONTEND_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")

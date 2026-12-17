@@ -1,6 +1,7 @@
 """Deterministic initial seeding for PT Transcosmos Indonesia Semarang & HQ Jakarta demo environment."""
 
 import hashlib
+import json
 import os
 from datetime import timedelta
 
@@ -14,6 +15,7 @@ from backend.models import (
     AuditLog,
     CapaAction,
     ChangeRecord,
+    ConnectorEndpoint,
     DecisionLedgerEntry,
     ShadowAssetFinding,
     ShiftHandover,
@@ -542,6 +544,85 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                     first_seen_at=now - timedelta(hours=2),
                     last_seen_at=now - timedelta(minutes=12),
                 )
+            )
+
+        if db.scalar(select(func.count(ConnectorEndpoint.id))) == 0:
+            db.add_all(
+                [
+                    ConnectorEndpoint(
+                        slug="aws-guardduty-prod",
+                        name="AWS GuardDuty & CloudWatch",
+                        category="CLOUD_PROVIDER",
+                        vendor_driver="AWS_CLOUD",
+                        direction="BIDIRECTIONAL",
+                        site_code="ALL",
+                        endpoint_url="https://guardduty.ap-southeast-1.amazonaws.com",
+                        auth_type="BEARER",
+                        mapping_json=json.dumps({"region": "ap-southeast-1", "account": "tcid-prod"}),
+                        is_enabled=True,
+                        last_health_status="DRY_RUN_OK",
+                        last_health_message="Baseline AWS Cloud EventBridge & GuardDuty aktif",
+                        last_tested_at=now - timedelta(minutes=15),
+                        created_by="manager@transcosmos.local",
+                    ),
+                    ConnectorEndpoint(
+                        slug="mikrotik-smg-gw",
+                        name="MikroTik Core Router Semarang",
+                        category="NETWORK_DEVICE",
+                        vendor_driver="MIKROTIK_REST",
+                        direction="BIDIRECTIONAL",
+                        site_code="SEMARANG",
+                        endpoint_url="https://gw-smg-edge.transcosmos.co.id",
+                        auth_type="BASIC",
+                        mapping_json=json.dumps({"address_list": "SNOC_AUTO_BLOCK"}),
+                        is_enabled=True,
+                        last_health_status="DRY_RUN_OK",
+                        last_health_message="RouterOS v7 REST API siap untuk isolasi address-list",
+                        last_tested_at=now - timedelta(minutes=10),
+                        created_by="manager@transcosmos.local",
+                    ),
+                    ConnectorEndpoint(
+                        slug="cloudflare-waf-edge",
+                        name="Cloudflare WAF & DDoS Edge",
+                        category="CLOUD_PROVIDER",
+                        vendor_driver="CLOUDFLARE_WAF",
+                        direction="BIDIRECTIONAL",
+                        site_code="ALL",
+                        endpoint_url="https://api.cloudflare.com",
+                        auth_type="BEARER",
+                        mapping_json=json.dumps({"zone_id": "cf-zone-tcid-prod"}),
+                        is_enabled=True,
+                        last_health_status="DRY_RUN_OK",
+                        last_health_message="Cloudflare IP Access Rules API siap",
+                        last_tested_at=now - timedelta(minutes=8),
+                        created_by="manager@transcosmos.local",
+                    ),
+                    ConnectorEndpoint(
+                        slug="custom-prtg-smg",
+                        name="PRTG / Custom SNMP Webhook",
+                        category="CUSTOM_WEBHOOK",
+                        vendor_driver="GENERIC_WEBHOOK",
+                        direction="INBOUND",
+                        site_code="SEMARANG",
+                        endpoint_url="",
+                        auth_type="HMAC",
+                        mapping_json=json.dumps(
+                            {
+                                "host": "$.device.name",
+                                "title": "$.sensor.message",
+                                "severity": "$.sensor.priority",
+                                "rule_id": "$.sensor.code",
+                                "src_ip": "$.device.ip",
+                                "source_type": "NOC",
+                            }
+                        ),
+                        is_enabled=True,
+                        last_health_status="DRY_RUN_OK",
+                        last_health_message="Dynamic JSONPath Mapper aktif untuk webhook eksternal apa pun",
+                        last_tested_at=now - timedelta(minutes=5),
+                        created_by="supervisor@transcosmos.local",
+                    ),
+                ]
             )
 
     db.commit()

@@ -1578,6 +1578,371 @@ class SnocAutomationSuiteTests(unittest.TestCase):
             self.assertGreaterEqual(c8.json()["metrics"]["queue_processed"], 1)
             self.assertTrue(c8.json()["metrics"]["change_code"].startswith("CHG-"))
 
+    def test_30_connector_registry_encryption_rbac_ssrf_and_test(self) -> None:
+        from sqlalchemy import text
+
+        plain_secret = "cf-super-secret-token-v6"
+        with self.TestClient(self.app) as anon, self.TestClient(self.app) as l1, self.TestClient(self.app) as spv, self.TestClient(self.app) as mgr:
+            self.assertEqual(anon.get("/api/v1/connectors").status_code, 401)
+            self._login(l1, "l1.operator@transcosmos.local")
+            self._login(spv, "supervisor@transcosmos.local")
+            self._login(mgr, "manager@transcosmos.local")
+
+            # L1 cannot register or test connectors
+            self.assertEqual(
+                l1.post(
+                    "/api/v1/connectors",
+                    json={
+                        "slug": "l1-denied-conn",
+                        "name": "L1 Denied",
+                        "category": "CUSTOM_WEBHOOK",
+                        "vendor_driver": "GENERIC_WEBHOOK",
+                        "direction": "INBOUND",
+                        "site_code": "SEMARANG",
+                    },
+                ).status_code,
+                403,
+            )
+
+            # Supervisor cannot register cross-site or ALL-site connector, and SSRF loopback must fail
+            self.assertEqual(
+                spv.post(
+                    "/api/v1/connectors",
+                    json={
+                        "slug": "spv-all-denied",
+                        "name": "Global Connector",
+                        "category": "CLOUD_PROVIDER",
+                        "vendor_driver": "AWS_CLOUD",
+                        "direction": "INBOUND",
+                        "site_code": "ALL",
+                    },
+                ).status_code,
+                403,
+            )
+            self.assertEqual(
+                mgr.post(
+                    "/api/v1/connectors",
+                    json={
+                        "slug": "ssrf-bad-conn",
+                        "name": "SSRF Metadata Probe",
+                        "category": "CLOUD_PROVIDER",
+                        "vendor_driver": "GENERIC_WEBHOOK",
+                        "direction": "OUTBOUND",
+                        "site_code": "ALL",
+                        "endpoint_url": "https://169.254.169.254/latest/meta-data",
+                    },
+                ).status_code,
+                400,
+            )
+
+            # Manager creates encrypted Cloudflare WAF connector -> secret never leaked in API & encrypted in DB
+            created = mgr.post(
+                "/api/v1/connectors",
+                json={
+                    "slug": "cf-branch-edge",
+                    "name": "Cloudflare Branch Edge",
+                    "category": "CLOUD_PROVIDER",
+                    "vendor_driver": "CLOUDFLARE_WAF",
+                    "direction": "BIDIRECTIONAL",
+                    "site_code": "SEMARANG",
+                    "endpoint_url": "https://api.cloudflare.com",
+                    "auth_type": "BEARER",
+                    "secret_value": plain_secret,
+                    "mapping": {"zone_id": "zone-smg-01"},
+                },
+            )
+            self.assertEqual(created.status_code, 201, created.text)
+            body = created.json()
+            self.assertTrue(body["has_secret"])
+            self.assertNotIn("secret_encrypted", body)
+            self.assertNotIn(plain_secret, json.dumps(body))
+
+            with self.engine.connect() as conn:
+                raw_enc = conn.execute(
+                    text("SELECT secret_encrypted FROM connector_endpoints WHERE slug='cf-branch-edge'")
+                ).scalar_one()
+            self.assertTrue(raw_enc)
+            self.assertNotEqual(raw_enc, plain_secret)
+            self.assertNotIn(plain_secret, raw_enc)
+
+            tested = spv.post(f"/api/v1/connectors/{body['id']}/test")
+            self.assertEqual(tested.status_code, 200)
+            self.assertEqual(tested.json()["last_health_status"], "DRY_RUN_OK")
+
+            self.assertEqual(spv.delete(f"/api/v1/connectors/{body['id']}").status_code, 403)
+            self.assertEqual(mgr.delete(f"/api/v1/connectors/{body['id']}").status_code, 200)
+
+    def test_31_cloud_normalizers_aws_azure_gcp_cloudflare_and_syslog(self) -> None:
+        import base64
+
+        with self.TestClient(self.app) as anon:
+            gcp_inner = json.dumps(
+                {
+                    "site_code": "HQ_JAKARTA",
+                    "incident": {
+                        "incident_id": f"gcp-inc-{int(time.time())}",
+                        "policy_name": "GKE High CPU & Pod OOM",
+                        "severity": "critical",
+                        "resource": {"labels": {"instance_id": "app-hq-01"}},
+                        "summary": "Node pool GKE mendekati kapasitas CPU 98%",
+                    },
+                }
+            ).encode("utf-8")
+            pubsub_envelope = {"message": {"data": base64.b64encode(gcp_inner).decode("ascii")}}
+
+            samples = [
+                (
+                    "aws",
+                    {
+                        "Type": "Notification",
+                        "MessageId": f"aws-msg-{int(time.time())}",
+                        "site_code": "SEMARANG",
+                        "Message": json.dumps(
+                            {
+                                "detail-type": "GuardDuty Finding",
+                                "detail": {
+                                    "id": f"gd-test-{int(time.time())}",
+                                    "type": "Recon:IAMUser/MaliciousIPCaller",
+                                    "severity": 8.0,
+                                    "title": "AWS GuardDuty Malicious IP Recon",
+                                    "resource": {"instanceDetails": {"instanceId": "app-cx-smg-01"}},
+                                },
+                            }
+                        ),
+                    },
+                ),
+                (
+                    "azure",
+                    {
+                        "site_code": "HQ_JAKARTA",
+                        "data": {
+                            "essentials": {
+                                "alertId": f"/subscriptions/1/alerts/az-{int(time.time())}",
+                                "alertRule": "Azure NSG Brute Force",
+                                "severity": "Sev1",
+                                "signalType": "Security",
+                                "alertTargetIDs": ["/subscriptions/1/vms/app-hq-01"],
+                            }
+                        },
+                    },
+                ),
+                ("gcp", pubsub_envelope),
+                (
+                    "cloudflare",
+                    {
+                        "id": f"cf-test-{int(time.time())}",
+                        "site_code": "SEMARANG",
+                        "alert_type": "dos_attack_l7",
+                        "severity": "critical",
+                        "data": {"zone_name": "portal-cx.transcosmos.co.id", "client_ip": "198.51.100.88"},
+                    },
+                ),
+                (
+                    "syslog_snmp",
+                    {
+                        "site_code": "SEMARANG",
+                        "events": [
+                            {
+                                "host": "gw-smg-clientA",
+                                "src_ip": "10.10.1.1",
+                                "rule_id": "NET-BGP-NEIGHBOR-DOWN",
+                                "severity": "critical",
+                                "title": "BGP Peer 10.200.1.2 Down",
+                            }
+                        ],
+                    },
+                ),
+            ]
+            for provider, payload in samples:
+                raw = json.dumps(payload).encode("utf-8")
+                sig = self.compute_hmac(raw, TEST_HMAC_SECRET)
+                res = anon.post(
+                    f"/api/v1/ingest/universal/{provider}",
+                    content=raw,
+                    headers={"X-Webhook-Signature": sig},
+                )
+                self.assertEqual(res.status_code, 202, f"{provider} failed: {res.text}")
+                self.assertGreaterEqual(res.json()["processed"], 1)
+
+    def test_32_dynamic_custom_connector_jsonpath_cloud_cmdb_and_itsm_sync(self) -> None:
+        with self.TestClient(self.app) as anon, self.TestClient(self.app) as spv, self.TestClient(self.app) as mgr:
+            self._login(spv, "supervisor@transcosmos.local")
+            self._login(mgr, "manager@transcosmos.local")
+            self.assertEqual(spv.post("/api/v1/simulator/reset").status_code, 200)
+
+            # Create dynamic JSONPath connector for any arbitrary webhook tool (e.g., Uptime Kuma / New Relic)
+            c_res = spv.post(
+                "/api/v1/connectors",
+                json={
+                    "slug": "uptime-kuma-smg",
+                    "name": "Uptime Kuma Monitor",
+                    "category": "CUSTOM_WEBHOOK",
+                    "vendor_driver": "GENERIC_WEBHOOK",
+                    "direction": "INBOUND",
+                    "site_code": "SEMARANG",
+                    "auth_type": "HMAC",
+                    "mapping": {
+                        "host": "$.monitor.hostname",
+                        "title": "$.msg",
+                        "severity": "$.priority",
+                        "rule_id": "$.monitor.code",
+                        "source_type": "NOC",
+                    },
+                },
+            )
+            self.assertEqual(c_res.status_code, 201, c_res.text)
+
+            # Provision scoped API key covering ingest:alert + sync:cmdb
+            ak = mgr.post(
+                "/api/v1/auth/api-keys",
+                json={
+                    "name": "Cloud & Custom Collector Key",
+                    "scopes": ["ingest:alert", "sync:cmdb"],
+                    "site_code": "ALL",
+                    "expires_days": 30,
+                },
+            )
+            self.assertEqual(ak.status_code, 201)
+            token = ak.json()["plaintext_token"]
+
+            # Push custom nested JSON payload -> JSONPath extracts host & title!
+            custom_payload = {
+                "monitor": {"hostname": "db-cx-smg-02", "code": "KUMA-DB-LATENCY"},
+                "priority": "critical",
+                "msg": "Uptime Kuma: PostgreSQL Query > 3000ms",
+            }
+            dyn_ing = anon.post(
+                "/api/v1/ingest/connector/uptime-kuma-smg",
+                json=custom_payload,
+                headers={"X-API-Key": token},
+            )
+            self.assertEqual(dyn_ing.status_code, 202, dyn_ing.text)
+            ticket_code = dyn_ing.json()["result"]["ticket_code"]
+            self.assertTrue(ticket_code.startswith("INC-"))
+
+            # Bidirectional ITSM sync marks the ticket RESOLVED
+            itsm = anon.post(
+                "/api/v1/ingest/itsm-sync",
+                json={
+                    "ticket_code": ticket_code,
+                    "external_system": "JIRA",
+                    "external_id": "SNOC-991",
+                    "external_status": "DONE",
+                    "note": "Closed by DBA via Jira workflow",
+                },
+                headers={"X-API-Key": token},
+            )
+            self.assertEqual(itsm.status_code, 200, itsm.text)
+            self.assertEqual(itsm.json()["status"], "RESOLVED")
+
+            # Cloud CMDB auto-discovery sync
+            cmdb = anon.post(
+                "/api/v1/ingest/cloud-cmdb/aws",
+                json={
+                    "resources": [
+                        {
+                            "resource_id": "i-0a9b8c7d6e",
+                            "name": "aws-edge-gw-smg",
+                            "private_ip": "10.90.1.12",
+                            "site_code": "SEMARANG",
+                            "client_vlan": "VPC-EDGE",
+                            "owner": "Cloud Infra",
+                            "criticality": "HIGH",
+                        }
+                    ]
+                },
+                headers={"X-API-Key": token},
+            )
+            self.assertEqual(cmdb.status_code, 200, cmdb.text)
+            self.assertEqual(cmdb.json()["created"] + cmdb.json()["updated"], 1)
+
+    def test_33_multivendor_guardrail_and_dns_icmp_monitors(self) -> None:
+        with self.TestClient(self.app) as spv:
+            self._login(spv, "supervisor@transcosmos.local")
+            tickets = spv.get("/api/v1/tickets").json()
+            self.assertTrue(tickets)
+            tid = tickets[0]["id"]
+
+            for action_type in ("BLOCK_IP_MIKROTIK", "BLOCK_IP_CLOUDFLARE_WAF", "ISOLATE_CLOUD_INSTANCE"):
+                req = spv.post(
+                    "/api/v1/guardrails/request",
+                    json={
+                        "ticket_id": tid,
+                        "action_type": action_type,
+                        "target": "198.51.100.55",
+                        "reason": f"Uji guardrail multi-vendor {action_type}",
+                        "ttl_hours": 4,
+                    },
+                )
+                self.assertEqual(req.status_code, 201, req.text)
+                gid = req.json()["id"]
+                dec = spv.post(
+                    f"/api/v1/guardrails/{gid}/decision",
+                    json={"decision": "APPROVE", "note": "Eksekusi DRY_RUN multi-vendor OK"},
+                )
+                self.assertEqual(dec.status_code, 200, dec.text)
+                self.assertEqual(dec.json()["status"], "APPROVED_EXECUTED")
+
+            # DNS & ICMP_PING monitors (anti-SSRF rejects localhost)
+            self.assertEqual(
+                spv.post(
+                    "/api/v1/monitors",
+                    json={
+                        "name": "Bad Loopback Ping",
+                        "site_code": "SEMARANG",
+                        "target_type": "ICMP_PING",
+                        "target_endpoint": "127.0.0.1",
+                        "host": "gw-smg-clientA",
+                    },
+                ).status_code,
+                400,
+            )
+            for mtype, ep in (("DNS", "api.transcosmos.co.id"), ("ICMP_PING", "10.10.1.1")):
+                m = spv.post(
+                    "/api/v1/monitors",
+                    json={
+                        "name": f"Probe {mtype}",
+                        "site_code": "SEMARANG",
+                        "target_type": mtype,
+                        "target_endpoint": ep,
+                        "host": "gw-smg-clientA",
+                    },
+                )
+                self.assertEqual(m.status_code, 201, m.text)
+
+    def test_34_remote_site_collector_parser_and_case9_simulator(self) -> None:
+        from automation.snoc_collector import main as collector_main
+        from automation.snoc_collector import parse_syslog_message
+
+        bgp_ev = parse_syslog_message(
+            "<131>Dec 17 11:05:00 gw-smg-clientA %BGP-5-ADJCHANGE: neighbor 10.200.1.2 Down",
+            "10.10.1.1",
+            "SEMARANG",
+        )
+        self.assertEqual(bgp_ev["rule_id"], "NET-BGP-NEIGHBOR-DOWN")
+        self.assertEqual(bgp_ev["source_type"], "NOC")
+
+        sec_ev = parse_syslog_message(
+            "<132>Dec 17 11:05:02 fw-smg-edge %SEC-4-DENY: Failed password from 185.220.101.99",
+            "10.10.1.254",
+            "SEMARANG",
+        )
+        self.assertEqual(sec_ev["rule_id"], "NET-FIREWALL-AUTH-DENY")
+        self.assertEqual(sec_ev["source_type"], "SOC")
+
+        self.assertEqual(collector_main(["--dry-run", "--once", "--site", "SEMARANG"]), 0)
+
+        with self.TestClient(self.app) as spv:
+            self._login(spv, "supervisor@transcosmos.local")
+            c9 = spv.post("/api/v1/simulator/run/case9_v6_universal_connectors_cloud_network")
+            self.assertEqual(c9.status_code, 200, c9.text)
+            metrics = c9.json()["metrics"]
+            self.assertGreaterEqual(metrics["cloud_cmdb_synced"], 1)
+            self.assertTrue(metrics["aws_ticket"])
+            self.assertTrue(metrics["cloudflare_ticket"])
+            self.assertTrue(metrics["dynamic_connector_ticket"].startswith("INC-"))
+            self.assertTrue(metrics["syslog_ticket"].startswith("INC-"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -31,12 +31,18 @@ from backend.repositories.snoc_repo import SnocRepository
 from backend.schemas import (
     CapaCreateIn,
     ChangeCreateIn,
+    CloudCmdbItemIn,
     GuardrailRequestIn,
     MaintenanceCreateIn,
     VulnerabilityIn,
     WebhookAlertIn,
 )
 from backend.seed import seed_demo_data
+from backend.services.connector_service import (
+    ingest_via_dynamic_connector,
+    sync_cloud_cmdb_inventory,
+    test_connector_health,
+)
 from backend.services.enterprise_service import create_change_record
 from backend.services.ingest_queue import drain_ingest_queue, enqueue_alert_payload
 from backend.services.ledger_service import create_maintenance_window
@@ -45,6 +51,11 @@ from backend.services.pir_service import generate_ticket_pir
 from backend.services.snoc_engine import ingest_alert, request_guardrail_action
 from backend.services.vuln_service import create_capa_action, ingest_vulnerability
 from backend.services.watchdog_service import run_watchdog_cycle
+from backend.services.webhook_normalizer import (
+    normalize_aws_payload,
+    normalize_cloudflare_payload,
+    normalize_syslog_snmp_payload,
+)
 
 
 def _simulate_case1_alert_storm(db: Session, user: User, request_id: str) -> dict:
@@ -632,6 +643,135 @@ def _simulate_case8_v5_change_shadow_pir_queue(db: Session, user: User, request_
     }
 
 
+def _simulate_case9_v6_universal_connectors_cloud_network(db: Session, user: User, request_id: str) -> dict:
+    """Case 9 (v6.0): Multi-Cloud (AWS/Cloudflare), Dynamic Webhook JSONPath, Syslog/SNMP LAN & Cloud CMDB Sync."""
+    site = "SEMARANG" if user.site_code in {"SEMARANG", "ALL"} else user.site_code
+    repo = SnocRepository(db)
+
+    # 1. Sync Cloud CMDB resources (EC2 / Cloudflare / VPC)
+    cmdb_res = sync_cloud_cmdb_inventory(
+        db,
+        provider="AWS",
+        resources=[
+            CloudCmdbItemIn(
+                resource_id=f"aws-cx-api-{site.lower()}",
+                name="app-cx-smg-01" if site == "SEMARANG" else "app-hq-01",
+                private_ip="10.80.10.15",
+                public_ip="54.169.10.22",
+                site_code=site,
+                client_vlan="VPC-CX-PROD",
+                owner="Cloud Infrastructure Ops",
+                criticality="CRITICAL",
+            )
+        ],
+        actor_email=user.email,
+        actor_role=user.role,
+        site_scope=user.site_code,
+        request_id=request_id,
+    )
+
+    # 2. Ingest AWS GuardDuty & Cloudflare WAF DDoS alert + Syslog BGP/Link flap
+    aws_alerts = normalize_aws_payload(
+        {
+            "site_code": site,
+            "detail-type": "GuardDuty Finding",
+            "detail": {
+                "id": f"gd-{uuid.uuid4().hex[:6]}",
+                "type": "UnauthorizedAccess:IAMUser/MaliciousIPCaller",
+                "severity": 8.0,
+                "title": "AWS GuardDuty: Akses API mencurigakan ke instance CX",
+                "description": "Panggilan IAM terdeteksi dari IP eksternal berbahaya.",
+                "resource": {"instanceDetails": {"instanceId": "app-cx-smg-01" if site == "SEMARANG" else "app-hq-01"}},
+                "service": {"action": {"networkConnectionAction": {"remoteIpDetails": {"ipAddressV4": "203.0.113.77"}}}},
+            },
+        }
+    )
+    aws_ing = ingest_alert(db, aws_alerts[0], request_id=request_id, actor_email="aws-guardduty@transcosmos.local")
+
+    cf_alerts = normalize_cloudflare_payload(
+        {
+            "id": f"cf-{uuid.uuid4().hex[:6]}",
+            "site_code": site,
+            "alert_type": "dos_attack_l7",
+            "severity": "critical",
+            "data": {"zone_name": "portal-cx.transcosmos.co.id", "client_ip": "198.51.100.44", "action": "managed_challenge"},
+        }
+    )
+    cf_ing = ingest_alert(db, cf_alerts[0], request_id=request_id, actor_email="cloudflare-edge@transcosmos.local")
+
+    # 3. Dynamic JSONPath webhook ingest (custom PRTG / SNMP) + Syslog collector batch
+    conn = repo.get_connector_by_slug("custom-prtg-smg")
+    dyn_ticket = "-"
+    if conn and conn.is_enabled:
+        dyn_res = ingest_via_dynamic_connector(
+            db,
+            "custom-prtg-smg",
+            {
+                "site_code": site,
+                "device": {"name": "gw-smg-clientA" if site == "SEMARANG" else "gw-hq-core", "ip": "10.10.1.1"},
+                "sensor": {
+                    "code": "PRTG-BGP-LOSS",
+                    "priority": "critical",
+                    "message": f"Packet loss 42% pada trunk uplink ({site})",
+                },
+            },
+            actor_email="webhook:custom-prtg-smg",
+            request_id=request_id,
+        )
+        dyn_ticket = dyn_res["result"].get("ticket_code", "-")
+        test_connector_health(db, conn.id, user, f"{request_id}-test")
+
+    sys_alerts = normalize_syslog_snmp_payload(
+        {
+            "site_code": site,
+            "host": "sw-dist-smg-01" if site == "SEMARANG" else "gw-hq-core",
+            "rule_id": "NET-INTERFACE-DOWN",
+            "severity": "high",
+            "title": "SNMP LinkDown GigabitEthernet1/0/24",
+            "raw_summary": "Syslog/SNMP collector mendeteksi interface trunk down.",
+        }
+    )
+    sys_ing = ingest_alert(db, sys_alerts[0], request_id=request_id, actor_email="snoc-collector@transcosmos.local")
+
+    # 4. Propose multi-vendor containment (Cloudflare WAF IP block)
+    guard_id = None
+    target_tid = cf_ing.get("ticket_id") or aws_ing.get("ticket_id")
+    if target_tid:
+        g_action = request_guardrail_action(
+            db,
+            GuardrailRequestIn(
+                ticket_id=target_tid,
+                action_type="BLOCK_IP_CLOUDFLARE_WAF",
+                target="198.51.100.44",
+                reason="Blokir sumber L7 DDoS pada Cloudflare WAF edge secara aman",
+                ttl_hours=4,
+            ),
+            user,
+            request_id,
+        )
+        guard_id = g_action.id
+
+    cmdb_synced_count = int(cmdb_res.get("created", 0)) + int(cmdb_res.get("updated", 0))
+    return {
+        "case_id": "case9_v6_universal_connectors_cloud_network",
+        "title": "Simulasi 9 (v6.0) — Universal Connectors, Multi-Cloud (AWS/CF), Syslog & Multi-Vendor Guardrail",
+        "before_manual": "Monitoring router LAN, firewall cabang, WAF Cloudflare, dan AWS GuardDuty terpisah konsol tanpa CMDB terpadu maupun mapper otomatis.",
+        "after_automated": (
+            f"AWS CMDB sinkron ({cmdb_synced_count} aset); GuardDuty & Cloudflare dinormalisasi; "
+            f"Custom PRTG JSONPath ({dyn_ticket}) + Syslog/SNMP ({sys_ing.get('ticket_code')}) terkorelasi; "
+            f"Guardrail Cloudflare WAF #{guard_id or '-'} siap approval."
+        ),
+        "metrics": {
+            "cloud_cmdb_synced": cmdb_synced_count,
+            "aws_ticket": aws_ing.get("ticket_code"),
+            "cloudflare_ticket": cf_ing.get("ticket_code"),
+            "dynamic_connector_ticket": dyn_ticket,
+            "syslog_ticket": sys_ing.get("ticket_code"),
+            "guardrail_id": guard_id,
+        },
+    }
+
+
 SIMULATORS = {
     "case1_alert_storm": _simulate_case1_alert_storm,
     "case2_snoc_correlation": _simulate_case2_snoc_correlation,
@@ -641,6 +781,7 @@ SIMULATORS = {
     "case6_full_v3_workflows_mute_ledger": _simulate_case6_full_v3_workflows_mute_ledger,
     "case7_v4_fullstack_vm_devsecops": _simulate_case7_v4_fullstack_vm_devsecops,
     "case8_v5_change_shadow_pir_queue": _simulate_case8_v5_change_shadow_pir_queue,
+    "case9_v6_universal_connectors_cloud_network": _simulate_case9_v6_universal_connectors_cloud_network,
 }
 
 

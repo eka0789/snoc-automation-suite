@@ -15,6 +15,7 @@ from backend.models import (
     AuditLog,
     CapaAction,
     ChangeRecord,
+    ConnectorEndpoint,
     DeadLetterEvent,
     DecisionLedgerEntry,
     GuardrailAction,
@@ -710,3 +711,40 @@ class SnocRepository:
 
     def get_api_key_by_hash(self, key_hash: str) -> Optional[ServiceApiKey]:
         return self.db.scalar(select(ServiceApiKey).where(ServiceApiKey.key_hash == key_hash))
+
+    # --- v6.0 Universal Connector Hub ---
+    def list_connectors(
+        self,
+        site_scope: str,
+        category: Optional[str] = None,
+        requested_site: Optional[str] = None,
+    ) -> list[ConnectorEndpoint]:
+        stmt = select(ConnectorEndpoint).order_by(ConnectorEndpoint.id.desc())
+        if site_scope != "ALL":
+            stmt = stmt.where(ConnectorEndpoint.site_code.in_([site_scope, "ALL"]))
+        elif requested_site and requested_site != "ALL":
+            stmt = stmt.where(ConnectorEndpoint.site_code.in_([requested_site, "ALL"]))
+        if category:
+            stmt = stmt.where(ConnectorEndpoint.category == category)
+        return list(self.db.scalars(stmt).all())
+
+    def get_connector_by_id(self, connector_id: int) -> Optional[ConnectorEndpoint]:
+        return self.db.get(ConnectorEndpoint, connector_id)
+
+    def get_connector_by_slug(self, slug: str) -> Optional[ConnectorEndpoint]:
+        return self.db.scalar(select(ConnectorEndpoint).where(ConnectorEndpoint.slug == slug))
+
+    def find_active_outbound_connector(
+        self, vendor_driver: str, site_code: str
+    ) -> Optional[ConnectorEndpoint]:
+        stmt = (
+            select(ConnectorEndpoint)
+            .where(
+                ConnectorEndpoint.vendor_driver == vendor_driver,
+                ConnectorEndpoint.is_enabled.is_(True),
+                ConnectorEndpoint.direction.in_(["OUTBOUND", "BIDIRECTIONAL"]),
+                ConnectorEndpoint.site_code.in_([site_code, "ALL"]),
+            )
+            .order_by(ConnectorEndpoint.site_code.desc(), ConnectorEndpoint.id.desc())
+        )
+        return self.db.scalar(stmt)

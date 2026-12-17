@@ -77,7 +77,14 @@ class TicketStatusUpdateIn(StrictInModel):
 
 class GuardrailRequestIn(StrictInModel):
     ticket_id: int = Field(..., ge=1)
-    action_type: Literal["BLOCK_IP_FORTIGATE", "ISOLATE_HOST_EDR", "DISABLE_AD_ACCOUNT"]
+    action_type: Literal[
+        "BLOCK_IP_FORTIGATE",
+        "BLOCK_IP_MIKROTIK",
+        "BLOCK_IP_CLOUDFLARE_WAF",
+        "ISOLATE_CLOUD_INSTANCE",
+        "ISOLATE_HOST_EDR",
+        "DISABLE_AD_ACCOUNT",
+    ]
     target: str = Field(..., min_length=2, max_length=100)
     reason: str = Field(..., min_length=5, max_length=255)
     ttl_hours: int = Field(default=4, ge=1, le=24)
@@ -306,7 +313,7 @@ class DecisionLedgerOut(BaseModel):
 class MonitorCreateIn(StrictInModel):
     name: str = Field(..., min_length=3, max_length=120)
     site_code: Literal["SEMARANG", "HQ_JAKARTA"]
-    target_type: Literal["HTTP", "TCP", "SSL", "K8S_POD", "CLOUD_HEALTH"]
+    target_type: Literal["HTTP", "TCP", "SSL", "DNS", "ICMP_PING", "K8S_POD", "CLOUD_HEALTH"]
     target_endpoint: str = Field(..., min_length=3, max_length=255)
     host: str = Field(..., min_length=2, max_length=100)
     expected_status: int = Field(default=200, ge=100, le=599)
@@ -529,3 +536,81 @@ class ServiceApiKeyOut(BaseModel):
     last_used_at: Optional[datetime]
     revoked_at: Optional[datetime]
     created_at: datetime
+
+
+class ConnectorCreateIn(StrictInModel):
+    slug: str = Field(..., min_length=3, max_length=64, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    name: str = Field(..., min_length=3, max_length=120)
+    category: Literal["NETWORK_DEVICE", "CLOUD_PROVIDER", "SECURITY_EDR", "ITSM_CHATOPS", "CUSTOM_WEBHOOK"]
+    vendor_driver: Literal[
+        "FORTIGATE",
+        "MIKROTIK_REST",
+        "CLOUDFLARE_WAF",
+        "AWS_CLOUD",
+        "AZURE_CLOUD",
+        "GCP_CLOUD",
+        "TELEGRAM",
+        "GLPI",
+        "GENERIC_WEBHOOK",
+        "SYSLOG_SNMP",
+    ]
+    direction: Literal["INBOUND", "OUTBOUND", "BIDIRECTIONAL"] = "BIDIRECTIONAL"
+    site_code: Literal["SEMARANG", "HQ_JAKARTA", "ALL"] = "SEMARANG"
+    endpoint_url: str = Field(default="", max_length=255)
+    auth_type: Literal["NONE", "BEARER", "API_KEY", "BASIC", "HMAC"] = "NONE"
+    secret_value: Optional[str] = Field(default=None, max_length=512)
+    mapping: dict[str, str] = Field(default_factory=dict)
+    is_enabled: bool = True
+
+
+class ConnectorUpdateIn(StrictInModel):
+    name: Optional[str] = Field(default=None, min_length=3, max_length=120)
+    endpoint_url: Optional[str] = Field(default=None, max_length=255)
+    auth_type: Optional[Literal["NONE", "BEARER", "API_KEY", "BASIC", "HMAC"]] = None
+    secret_value: Optional[str] = Field(default=None, max_length=512)
+    mapping: Optional[dict[str, str]] = None
+    is_enabled: Optional[bool] = None
+
+
+class ConnectorOut(BaseModel):
+    id: int
+    slug: str
+    name: str
+    category: str
+    vendor_driver: str
+    direction: str
+    site_code: str
+    endpoint_url: str
+    auth_type: str
+    has_secret: bool
+    mapping: dict[str, str]
+    is_enabled: bool
+    last_health_status: str
+    last_health_message: Optional[str]
+    last_tested_at: Optional[datetime]
+    created_by: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class CloudCmdbItemIn(StrictInModel):
+    resource_id: str = Field(..., min_length=2, max_length=100)
+    name: Optional[str] = Field(default=None, max_length=100)
+    private_ip: Optional[str] = Field(default=None, max_length=64)
+    public_ip: Optional[str] = Field(default=None, max_length=64)
+    site_code: Literal["SEMARANG", "HQ_JAKARTA"] = "SEMARANG"
+    client_vlan: str = Field(default="CLOUD-VPC-PROD", min_length=2, max_length=64)
+    owner: str = Field(default="Cloud Infrastructure Ops", min_length=2, max_length=120)
+    criticality: Literal["CRITICAL", "HIGH", "MEDIUM"] = "HIGH"
+
+
+class CloudCmdbSyncIn(StrictInModel):
+    resources: list[CloudCmdbItemIn] = Field(..., min_length=1, max_length=200)
+
+
+class ItsmSyncIn(StrictInModel):
+    ticket_code: str = Field(..., min_length=4, max_length=32)
+    external_system: Literal["GLPI", "JIRA", "SERVICENOW", "FRESHSERVICE"] = "JIRA"
+    external_id: str = Field(..., min_length=2, max_length=64)
+    external_status: Literal["OPEN", "IN_PROGRESS", "MITIGATED", "RESOLVED", "CLOSED", "DONE"]
+    note: Optional[str] = Field(default=None, max_length=500)

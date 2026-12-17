@@ -90,6 +90,8 @@ def get_dashboard_summary(db: Session, user: User, requested_site: Optional[str]
     shadows = repo.list_shadow_assets(user.site_code, requested_site=requested_site)
     shadow_unmanaged = sum(1 for s in shadows if s.status == "UNMANAGED")
     recent_changes_count = len(repo.list_changes(user.site_code, requested_site=requested_site))
+    connectors = repo.list_connectors(user.site_code, requested_site=requested_site)
+    connectors_active = sum(1 for c in connectors if c.is_enabled)
     queue_depth = get_queue_depth()
 
     return {
@@ -130,6 +132,7 @@ def get_dashboard_summary(db: Session, user: User, requested_site: Optional[str]
         "capa_overdue": capa_overdue,
         "shadow_assets_unmanaged": shadow_unmanaged,
         "recent_changes_count": recent_changes_count,
+        "connectors_active": connectors_active,
         "ingest_queue_depth": queue_depth,
     }
 

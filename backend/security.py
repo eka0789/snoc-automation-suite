@@ -15,6 +15,7 @@ from urllib.parse import quote, urlparse
 
 import bcrypt
 import jwt
+from cryptography.fernet import Fernet
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
@@ -340,3 +341,54 @@ def enforce_site_access(user: User, resource_site_code: str) -> None:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Akses lintas site ditolak (kebijakan isolasi site)",
         )
+
+
+def _derive_fernet_key() -> bytes:
+    """Derive a deterministic 32-byte URL-safe Fernet key from config secret material."""
+    settings = get_settings()
+    raw = (settings.snoc_connector_enc_key or settings.snoc_jwt_secret).encode("utf-8")
+    digest = hashlib.sha256(raw).digest()
+    return base64.urlsafe_b64encode(digest)
+
+
+def encrypt_connector_secret(plaintext: str) -> str:
+    """Encrypt connector credentials at rest using Fernet symmetric authenticated encryption."""
+    cleaned = plaintext.strip()
+    if not cleaned:
+        return ""
+    return Fernet(_derive_fernet_key()).encrypt(cleaned.encode("utf-8")).decode("ascii")
+
+
+def decrypt_connector_secret(ciphertext: str | None) -> str:
+    """Decrypt connector credentials stored in ConnectorEndpoint."""
+    if not ciphertext:
+        return ""
+    return Fernet(_derive_fernet_key()).decrypt(ciphertext.encode("ascii")).decode("utf-8")
+
+
+def resolve_json_path(data: Any, expr: Any) -> Any:
+    """Safely evaluate simple dotted/indexed JSONPath expressions (e.g. '$.device.hostname', 'alerts.0.msg')."""
+    if not isinstance(expr, str) or not expr.strip():
+        return None
+    path = expr.strip()
+    if path.startswith("$."):
+        path = path[2:]
+    elif path.startswith("$"):
+        path = path[1:]
+    parts = [p for p in re.split(r"[.\[\]]+", path) if p][:10]
+    current: Any = data
+    for part in parts:
+        if isinstance(current, dict):
+            if part not in current:
+                return None
+            current = current[part]
+        elif isinstance(current, list):
+            if not part.isdigit():
+                return None
+            idx = int(part)
+            if idx < 0 or idx >= len(current):
+                return None
+            current = current[idx]
+        else:
+            return None
+    return current

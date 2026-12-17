@@ -420,3 +420,28 @@ class ServiceApiKey(Base):
     last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
+
+
+class ConnectorEndpoint(Base):
+    """Registered external integration endpoint (Network, Cloud, EDR, ChatOps, Custom Webhook) with encrypted secret."""
+
+    __tablename__ = "connector_endpoints"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    slug: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    category: Mapped[str] = mapped_column(String(32), nullable=False)  # NETWORK_DEVICE | CLOUD_PROVIDER | SECURITY_EDR | ITSM_CHATOPS | CUSTOM_WEBHOOK
+    vendor_driver: Mapped[str] = mapped_column(String(48), nullable=False)  # FORTIGATE | MIKROTIK_REST | CLOUDFLARE_WAF | AWS_CLOUD | AZURE_CLOUD | GCP_CLOUD | TELEGRAM | GLPI | GENERIC_WEBHOOK | SYSLOG_SNMP
+    direction: Mapped[str] = mapped_column(String(16), nullable=False)  # INBOUND | OUTBOUND | BIDIRECTIONAL
+    site_code: Mapped[str] = mapped_column(String(32), nullable=False, index=True)  # SEMARANG | HQ_JAKARTA | ALL
+    endpoint_url: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    auth_type: Mapped[str] = mapped_column(String(24), default="NONE", nullable=False)  # NONE | BEARER | API_KEY | BASIC | HMAC
+    secret_encrypted: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    mapping_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_health_status: Mapped[str] = mapped_column(String(24), default="UNCHECKED", nullable=False)  # UNCHECKED | HEALTHY | DRY_RUN_OK | ERROR
+    last_health_message: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    last_tested_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_by: Mapped[str] = mapped_column(String(120), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
