@@ -12,11 +12,13 @@ from backend.models import (
     Asset,
     AuditLog,
     CapaAction,
+    ChangeRecord,
     DeadLetterEvent,
     DecisionLedgerEntry,
     GuardrailAction,
     MaintenanceWindow,
     NotificationLog,
+    ShadowAssetFinding,
     ShiftHandover,
     ShiftRosterEntry,
     SyntheticMonitor,
@@ -28,14 +30,18 @@ from backend.models import (
 from backend.repositories.snoc_repo import SnocRepository
 from backend.schemas import (
     CapaCreateIn,
+    ChangeCreateIn,
     GuardrailRequestIn,
     MaintenanceCreateIn,
     VulnerabilityIn,
     WebhookAlertIn,
 )
 from backend.seed import seed_demo_data
+from backend.services.enterprise_service import create_change_record
+from backend.services.ingest_queue import drain_ingest_queue, enqueue_alert_payload
 from backend.services.ledger_service import create_maintenance_window
 from backend.services.monitor_service import run_synthetic_probes
+from backend.services.pir_service import generate_ticket_pir
 from backend.services.snoc_engine import ingest_alert, request_guardrail_action
 from backend.services.vuln_service import create_capa_action, ingest_vulnerability
 from backend.services.watchdog_service import run_watchdog_cycle
@@ -533,6 +539,99 @@ def _simulate_case7_v4_fullstack_vm_devsecops(db: Session, user: User, request_i
     }
 
 
+def _simulate_case8_v5_change_shadow_pir_queue(db: Session, user: User, request_id: str) -> dict:
+    """Case 8 (v5.0): Change-Aware Correlation + Shadow IT Discovery + Async Queue + 1-Click PIR."""
+    site = "SEMARANG" if user.site_code in {"SEMARANG", "ALL"} else user.site_code
+    app_host = "app-cx-smg-01" if site == "SEMARANG" else "app-hq-01"
+    shadow_host = f"shadow-dev-{uuid.uuid4().hex[:4]}"
+
+    # 1. Deploy application release via ITIL Change record
+    chg = create_change_record(
+        db,
+        ChangeCreateIn(
+            site_code=site,
+            title="Deploy Hotfix CRM Worker Pool v5.0",
+            change_type="APP_DEPLOY",
+            target_host=app_host,
+            client_vlan="VLAN-10-ClientA" if site == "SEMARANG" else "VLAN-HQ-Core",
+            commit_or_ref=f"deploy-{uuid.uuid4().hex[:6]}",
+            rollback_plan="kubectl rollout undo deployment/snoc-flow-api",
+            risk_level="MEDIUM",
+            deploy_immediately=True,
+        ),
+        actor_email=user.email,
+        actor_role=user.role,
+        site_scope=user.site_code,
+        request_id=request_id,
+    )
+
+    # 2. Enqueue burst alert into Async Queue & drain cleanly -> correlates with deployed change!
+    enqueue_alert_payload(
+        WebhookAlertIn(
+            external_id=f"SIM-C8-CHG-{uuid.uuid4().hex[:6]}",
+            source_type="NOC",
+            source_tool="Prometheus Alertmanager",
+            site_code=site,
+            host=app_host,
+            rule_id="SYNTH-HTTP-DOWN",
+            rule_level=12,
+            title="HTTP 502 Spike Pasca Deploy Hotfix",
+            raw_summary="Error rate naik tajam 5 menit setelah rollout aplikasi.",
+        ).model_dump(),
+        source_label="sim-c8",
+    )
+    drain_res = drain_ingest_queue(db, max_items=10, request_id=f"{request_id}-q")
+
+    # 3. Ingest alert from unregistered host -> Shadow IT Unmanaged Asset finding
+    shadow_res = ingest_alert(
+        db,
+        WebhookAlertIn(
+            external_id=f"SIM-C8-SHD-{uuid.uuid4().hex[:6]}",
+            source_type="SOC",
+            source_tool="Wazuh",
+            site_code=site,
+            host=shadow_host,
+            src_ip="10.40.88.99",
+            rule_id="WAZUH-5712",
+            rule_level=9,
+            title=f"Aktivitas mencurigakan dari aset tak terdaftar {shadow_host}",
+            raw_summary="Host belum terdaftar di CMDB namun mengirim paket anomali.",
+        ),
+        request_id=request_id,
+        actor_email=user.email,
+    )
+
+    # 4. Generate 1-Click Post-Incident Report (PIR)
+    target_tid = None
+    repo = SnocRepository(db)
+    for t in repo.list_tickets(site):
+        if t.host == app_host:
+            target_tid = t.id
+            break
+    pir_code = "-"
+    if target_tid:
+        pir = generate_ticket_pir(db, target_tid, user)
+        pir_code = pir["ticket_code"]
+
+    return {
+        "case_id": "case8_v5_change_shadow_pir_queue",
+        "title": "Simulasi 8 (v5.0) — Change Correlation, Shadow IT, Async Queue & 1-Click PIR",
+        "before_manual": "Insiden pasca-deploy memakan waktu 1 jam mencari siapa yang baru ubah server, VM liar tak terdeteksi, dan laporan PIR disusun manual 2 hari.",
+        "after_automated": (
+            f"Change {chg.change_code} otomatis tertaut sebagai Suspected Change; "
+            f"antrean asinkron memproses {drain_res['processed']} alert; "
+            f"Shadow IT '{shadow_host}' tercatat; PIR {pir_code} siap unduh 1-klik."
+        ),
+        "metrics": {
+            "change_code": chg.change_code,
+            "queue_processed": drain_res["processed"],
+            "shadow_host": shadow_host,
+            "shadow_ticket": shadow_res.get("ticket_code"),
+            "pir_ticket_code": pir_code,
+        },
+    }
+
+
 SIMULATORS = {
     "case1_alert_storm": _simulate_case1_alert_storm,
     "case2_snoc_correlation": _simulate_case2_snoc_correlation,
@@ -541,11 +640,12 @@ SIMULATORS = {
     "case5_dlq_and_sla_watchdog": _simulate_case5_dlq_and_sla_watchdog,
     "case6_full_v3_workflows_mute_ledger": _simulate_case6_full_v3_workflows_mute_ledger,
     "case7_v4_fullstack_vm_devsecops": _simulate_case7_v4_fullstack_vm_devsecops,
+    "case8_v5_change_shadow_pir_queue": _simulate_case8_v5_change_shadow_pir_queue,
 }
 
 
 def run_simulation(db: Session, case_id: str, user: User, request_id: str) -> dict:
-    """Execute one of the 7 named NOC/SOC/SNOC case problem simulations."""
+    """Execute one of the 8 named NOC/SOC/SNOC case problem simulations."""
     handler = SIMULATORS.get(case_id)
     if not handler:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Skenario simulasi tidak dikenali")
@@ -557,6 +657,8 @@ def reset_demo_environment(db: Session, user: User, request_id: str) -> dict:
     if user.role not in {"SUPERVISOR", "MANAGER"}:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Hanya Supervisor/Manager yang boleh mereset demo")
 
+    db.execute(delete(ShadowAssetFinding))
+    db.execute(delete(ChangeRecord))
     db.execute(delete(CapaAction))
     db.execute(delete(VulnerabilityFinding))
     db.execute(delete(SyntheticMonitor))

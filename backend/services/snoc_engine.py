@@ -15,6 +15,7 @@ from backend.adapters.connectors import (
     GlpiAdapter,
 )
 from backend.config import get_settings
+from backend.events import publish_event
 from backend.models import Alert, AllowlistEntry, GuardrailAction, Ticket, User, utc_now
 from backend.repositories.snoc_repo import SnocRepository
 from backend.schemas import (
@@ -80,6 +81,28 @@ def ingest_alert(
     client_vlan = asset.client_vlan if asset else "VLAN-UNMAPPED"
     asset_owner = asset.asset_owner if asset else "Unassigned Site Lead"
     runbook_ref, severity, sla_minutes = _severity_from_rule(payload.rule_id, payload.rule_level)
+
+    shadow_detected = False
+    if asset is None:
+        _, is_new_shadow = repo.upsert_shadow_asset(
+            hostname=payload.host,
+            ip_address=payload.src_ip or "unknown",
+            site_code=payload.site_code,
+            detected_from_tool=payload.source_tool,
+        )
+        shadow_detected = True
+        if is_new_shadow:
+            repo.write_audit_log(
+                request_id=request_id,
+                actor_email=actor_email,
+                actor_role="SYSTEM_ENGINE",
+                site_code=payload.site_code,
+                action="SHADOW_IT_DETECTED",
+                resource_type="SHADOW_ASSET",
+                resource_id=payload.host,
+                outcome="BLOCKED",
+                details={"source_tool": payload.source_tool, "src_ip": payload.src_ip},
+            )
 
     now = utc_now()
     maint_win = repo.find_active_maintenance_match(payload.site_code, payload.host, client_vlan, now)
@@ -155,11 +178,30 @@ def ingest_alert(
         }
 
     wf_result = evaluate_workflows(db, payload)
+    recent_change = repo.find_recent_deployed_change(
+        site_code=payload.site_code,
+        host=payload.host,
+        client_vlan=client_vlan,
+        window_minutes=settings.snoc_change_correlation_minutes,
+    )
+    suspected_change = (
+        {
+            "change_code": recent_change.change_code,
+            "change_type": recent_change.change_type,
+            "title": recent_change.title,
+            "commit_or_ref": recent_change.commit_or_ref,
+            "rollback_plan": recent_change.rollback_plan,
+        }
+        if recent_change
+        else None
+    )
     enrichment_payload = {
         "matched_workflows": wf_result["matched_workflows"],
         "threat_intel": wf_result["threat_intel"],
         "noc_diagnostics": wf_result["noc_diagnostics"],
         "historical_guidance": wf_result["historical_guidance"],
+        "suspected_change": suspected_change,
+        "shadow_it_unmanaged": shadow_detected,
     }
 
     counterpart_source = "SOC" if payload.source_type == "NOC" else "NOC"
@@ -186,12 +228,22 @@ def ingest_alert(
             "threat_intel": enrichment_payload["threat_intel"] or existing_enrich.get("threat_intel"),
             "noc_diagnostics": enrichment_payload["noc_diagnostics"] or existing_enrich.get("noc_diagnostics"),
             "historical_guidance": enrichment_payload["historical_guidance"] or existing_enrich.get("historical_guidance"),
+            "suspected_change": enrichment_payload.get("suspected_change") or existing_enrich.get("suspected_change"),
+            "shadow_it_unmanaged": bool(
+                enrichment_payload.get("shadow_it_unmanaged") or existing_enrich.get("shadow_it_unmanaged")
+            ),
         }
         counterpart.enrichment_json = json.dumps(merged_enrich, ensure_ascii=False)
+        active_change = merged_enrich.get("suspected_change")
+        change_suffix = (
+            f" | [SUSPECTED CHANGE: {active_change['change_code']}] {active_change['title']}"
+            if active_change
+            else ""
+        )
         counterpart.correlation_summary = (
             f"KORELASI SILANG NOC+SOC TERDETEKSI pada host {payload.host} ({client_vlan}): "
             f"[{counterpart.title}] beririsan waktu <15 menit dengan sinyal {payload.source_type} "
-            f"({payload.source_tool}: {payload.title}). Prioritas ditingkatkan ke P1 SNOC Incident."
+            f"({payload.source_tool}: {payload.title}). Prioritas ditingkatkan ke P1 SNOC Incident.{change_suffix}"
         )
         if "SNOC" not in counterpart.runbook_ref:
             counterpart.runbook_ref = f"RB-SNOC-01: Korelasi Lintas Domain | + {runbook_ref}"
@@ -245,6 +297,11 @@ def ingest_alert(
                 request_id=request_id,
             )
         db.commit()
+        publish_event(
+            "ticket_correlated",
+            payload.site_code,
+            {"ticket_code": counterpart.ticket_code, "severity": counterpart.severity, "host": payload.host},
+        )
         return {
             "action": "CORRELATED_TO_P1_SNOC",
             "ticket_id": counterpart.id,
@@ -256,6 +313,12 @@ def ingest_alert(
         }
 
     ticket_code = repo.next_ticket_code()
+    change_note = (
+        f"[SUSPECTED CHANGE: {suspected_change['change_code']}] {suspected_change['title']} "
+        f"(Deploy < {settings.snoc_change_correlation_minutes} mnt lalu; Rollback: {suspected_change['rollback_plan']})"
+        if suspected_change
+        else None
+    )
     ticket = Ticket(
         ticket_code=ticket_code,
         site_code=payload.site_code,
@@ -270,6 +333,7 @@ def ingest_alert(
         asset_owner=asset_owner,
         runbook_ref=runbook_ref,
         sla_minutes=sla_minutes,
+        correlation_summary=change_note,
         enrichment_json=json.dumps(enrichment_payload, ensure_ascii=False),
     )
     db.add(ticket)
@@ -330,6 +394,11 @@ def ingest_alert(
             request_id=request_id,
         )
     db.commit()
+    publish_event(
+        "ticket_created",
+        payload.site_code,
+        {"ticket_code": ticket.ticket_code, "severity": ticket.severity, "host": ticket.host},
+    )
     return {
         "action": "CREATED_TICKET",
         "ticket_id": ticket.id,
@@ -381,6 +450,11 @@ def update_ticket_status(
     )
     db.commit()
     db.refresh(ticket)
+    publish_event(
+        "ticket_updated",
+        ticket.site_code,
+        {"ticket_code": ticket.ticket_code, "status": ticket.status, "host": ticket.host},
+    )
     return ticket
 
 

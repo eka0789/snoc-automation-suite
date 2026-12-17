@@ -10,6 +10,7 @@ from backend.models import ShiftHandover, User, utc_now
 from backend.repositories.snoc_repo import SnocRepository
 from backend.schemas import HandoverConfirmIn, HandoverCreateIn
 from backend.security import enforce_site_access
+from backend.services.ingest_queue import get_queue_depth
 
 
 def get_dashboard_summary(db: Session, user: User, requested_site: Optional[str] = None) -> dict:
@@ -86,6 +87,11 @@ def get_dashboard_summary(db: Session, user: User, requested_site: Optional[str]
     capa_open = sum(1 for c in capas if c.status != "CLOSED")
     capa_overdue = sum(1 for c in capas if c.status == "OVERDUE" or (c.status != "CLOSED" and c.due_date < now))
 
+    shadows = repo.list_shadow_assets(user.site_code, requested_site=requested_site)
+    shadow_unmanaged = sum(1 for s in shadows if s.status == "UNMANAGED")
+    recent_changes_count = len(repo.list_changes(user.site_code, requested_site=requested_site))
+    queue_depth = get_queue_depth()
+
     return {
         "site_filter": user.site_code if user.site_code != "ALL" else (requested_site or "ALL"),
         "execution_mode": settings.snoc_execution_mode,
@@ -122,6 +128,9 @@ def get_dashboard_summary(db: Session, user: User, requested_site: Optional[str]
         "vulns_sla_breached": vulns_sla_breached,
         "capa_open": capa_open,
         "capa_overdue": capa_overdue,
+        "shadow_assets_unmanaged": shadow_unmanaged,
+        "recent_changes_count": recent_changes_count,
+        "ingest_queue_depth": queue_depth,
     }
 
 

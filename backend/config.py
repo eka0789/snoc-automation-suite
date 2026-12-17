@@ -64,6 +64,17 @@ class Settings(BaseSettings):
     snoc_rpo_minutes: int = Field(default=60, ge=1, le=10080)
     snoc_rto_minutes: int = Field(default=240, ge=1, le=10080)
 
+    # v5.0 Enterprise Real-Time SSE, Change Correlation, Async Queue & SSO OIDC
+    snoc_change_correlation_minutes: int = Field(default=30, ge=5, le=180)
+    snoc_ingest_queue_mode: Literal["SYNC", "ASYNC_QUEUE"] = Field(default="SYNC")
+    snoc_oidc_enabled: bool = Field(default=False)
+    snoc_oidc_issuer_url: str = Field(default="")
+    snoc_oidc_client_id: str = Field(default="")
+    snoc_oidc_role_claim: str = Field(default="groups")
+    snoc_oidc_group_map_json: str = Field(
+        default='{"SNOC-Managers":"MANAGER","SNOC-Supervisors":"SUPERVISOR","SNOC-L1":"L1_OPERATOR"}'
+    )
+
     @field_validator("snoc_jwt_secret", "snoc_webhook_hmac_secret")
     @classmethod
     def reject_placeholder_secrets(cls, value: str) -> str:
@@ -106,6 +117,25 @@ class Settings(BaseSettings):
         if not isinstance(parsed, dict):
             raise ValueError("SNOC_WEBHOOK_SECRETS_JSON harus berupa JSON object {source: secret}")
         return {str(k).strip().lower(): str(v).strip() for k, v in parsed.items() if str(k).strip() and str(v).strip()}
+
+    @property
+    def oidc_group_map(self) -> dict[str, str]:
+        """Parse SSO/OIDC group-to-role mapping cleanly."""
+        raw = self.snoc_oidc_group_map_json.strip()
+        if not raw:
+            return {}
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise ValueError("SNOC_OIDC_GROUP_MAP_JSON harus berupa JSON object valid") from exc
+        if not isinstance(parsed, dict):
+            return {}
+        valid_roles = {"L1_OPERATOR", "SUPERVISOR", "MANAGER"}
+        return {
+            str(k).strip(): str(v).strip().upper()
+            for k, v in parsed.items()
+            if str(k).strip() and str(v).strip().upper() in valid_roles
+        }
 
 
 @lru_cache(maxsize=1)

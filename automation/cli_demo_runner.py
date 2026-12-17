@@ -54,6 +54,7 @@ def run_cli_demo() -> int:
                     "case5_dlq_and_sla_watchdog",
                     "case6_full_v3_workflows_mute_ledger",
                     "case7_v4_fullstack_vm_devsecops",
+                    "case8_v5_change_shadow_pir_queue",
                 ]:
                     res = client.post(f"/api/v1/simulator/run/{case_id}")
                     assert res.status_code == 200, res.text
@@ -65,7 +66,7 @@ def run_cli_demo() -> int:
                 summary = client.get("/api/v1/dashboard/summary").json()
                 chain = client.get("/api/v1/ledger/verify-chain").json()
                 print("\n" + "-" * 72)
-                print("RINGKASAN KPI AKHIR PASCA-OTOMASI (v4.0):")
+                print("RINGKASAN KPI AKHIR PASCA-OTOMASI (v5.0):")
                 print(f"  Total Alert Masuk          : {summary['total_alerts']}")
                 print(f"  Alert Terdeduplikasi       : {summary['deduplicated_alerts']} ({summary['noise_reduction_pct']}% noise reduction)")
                 print(f"  Alert Diredam Mute Window  : {summary['suppressed_maintenance_alerts']}")
@@ -75,6 +76,7 @@ def run_cli_demo() -> int:
                 print(f"  SLA / OLA Compliance       : {summary['sla_compliance_pct']}% SLA / {summary['ola_compliance_pct']}% OLA")
                 print(f"  Synthetic Monitors         : {summary['monitors_healthy']}/{summary['monitors_total']} healthy ({summary['monitors_down']} down)")
                 print(f"  CVE Critical/High & CAPA   : {summary['vulns_critical_high']} CVE C/H ({summary['vulns_sla_breached']} SLA breach) | {summary['capa_open']} CAPA")
+                print(f"  ITIL Changes / Shadow IT   : {summary['recent_changes_count']} changes | {summary['shadow_assets_unmanaged']} unmanaged Shadow IT")
                 print(f"  Allowlist Anti-Outage Save : {summary['blocked_allowlist_saves']} aksi berbahaya ditahan")
                 print(f"  Menunggu Approval SPV      : {summary['pending_guardrails']} aksi")
                 print(f"  Integritas RCA Hash Ledger : valid={chain['valid']} ({chain['entries_checked']} entri)")

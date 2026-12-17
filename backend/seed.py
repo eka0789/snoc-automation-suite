@@ -13,7 +13,9 @@ from backend.models import (
     Asset,
     AuditLog,
     CapaAction,
+    ChangeRecord,
     DecisionLedgerEntry,
+    ShadowAssetFinding,
     ShiftHandover,
     ShiftRosterEntry,
     SyntheticMonitor,
@@ -492,6 +494,54 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                         escalation_channel="#snoc-hq-warroom",
                     ),
                 ]
+            )
+
+        if db.scalar(select(func.count(ChangeRecord.id))) == 0:
+            db.add_all(
+                [
+                    ChangeRecord(
+                        change_code="CHG-2026-0001",
+                        site_code="SEMARANG",
+                        title="Baseline QoS DSCP EF Tuning pada Router Semarang",
+                        change_type="NETWORK_CONFIG",
+                        target_host="gw-smg-clientA",
+                        client_vlan="VLAN-30-VoIP",
+                        commit_or_ref="ansible-net#a81f2c",
+                        rollback_plan="Rollback policy-map via Ansible tag --revert-qos",
+                        risk_level="LOW",
+                        status="DEPLOYED",
+                        requested_by="supervisor@transcosmos.local",
+                        approved_by="supervisor@transcosmos.local",
+                        deployed_at=now - timedelta(hours=4),
+                    ),
+                    ChangeRecord(
+                        change_code="CHG-2026-0002",
+                        site_code="HQ_JAKARTA",
+                        title="Upgrade Core API Gateway TLS 1.3 Cipher Suite",
+                        change_type="SECURITY_PATCH",
+                        target_host="app-hq-01",
+                        client_vlan="VLAN-HQ-Core",
+                        commit_or_ref="git-sha-94cd12e",
+                        rollback_plan="Kembalikan snapshot nginx.conf & reload service",
+                        risk_level="MEDIUM",
+                        status="PLANNED",
+                        requested_by="manager@transcosmos.local",
+                    ),
+                ]
+            )
+
+        if db.scalar(select(func.count(ShadowAssetFinding.id))) == 0:
+            db.add(
+                ShadowAssetFinding(
+                    hostname="vm-staging-unregistered-07",
+                    ip_address="10.40.9.77",
+                    site_code="SEMARANG",
+                    detected_from_tool="Wazuh / Network ARP",
+                    detection_count=2,
+                    status="UNMANAGED",
+                    first_seen_at=now - timedelta(hours=2),
+                    last_seen_at=now - timedelta(minutes=12),
+                )
             )
 
     db.commit()

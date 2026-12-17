@@ -12,6 +12,7 @@ from backend.config import get_settings
 from backend.database import SessionLocal, init_db
 from backend.repositories.snoc_repo import SnocRepository
 from backend.security import hash_password, validate_password_strength
+from backend.services.enterprise_service import export_worm_audit_archive
 
 
 def cmd_create_admin(args: argparse.Namespace) -> int:
@@ -146,6 +147,20 @@ def cmd_verify_audit(args: argparse.Namespace) -> int:
         db.close()
 
 
+def cmd_export_audit_worm(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    init_db()
+    db = SessionLocal()
+    try:
+        res = export_worm_audit_archive(db, out_dir=Path(args.out_dir))
+        printable = {k: v for k, v in res.items() if k != "jsonl_content"}
+        print(json.dumps(printable, indent=2, ensure_ascii=False))
+        return 0
+    finally:
+        db.close()
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="SNOC-Flow Production Admin & Diagnostics CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -165,6 +180,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_check.add_argument("--strict-prod", action="store_true", help="Exit 2 jika ada temuan konfigurasi production")
     p_verify = sub.add_parser("verify-audit", help="Verifikasi integritas chain audit log")
     p_verify.set_defaults()
+    p_export = sub.add_parser("export-audit-worm", help="Ekspor arsip WORM JSONL audit log + manifest SHA-256")
+    p_export.add_argument("--out-dir", default="./backups/audit_worm")
     return parser
 
 
@@ -179,6 +196,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_check_config(args)
     if args.command == "verify-audit":
         return cmd_verify_audit(args)
+    if args.command == "export-audit-worm":
+        return cmd_export_audit_worm(args)
     return 1
 
 

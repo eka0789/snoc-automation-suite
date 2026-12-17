@@ -13,6 +13,7 @@ import uuid
 from backend.config import get_settings
 from backend.database import SessionLocal, init_db
 from backend.distributed import DistributedLock
+from backend.services.ingest_queue import drain_ingest_queue
 from backend.services.watchdog_service import run_watchdog_cycle
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [snoc-worker] %(message)s")
@@ -37,8 +38,9 @@ def execute_locked_watchdog_pass(lock_ttl_seconds: int = 55) -> dict:
 
         db = SessionLocal()
         try:
+            q_res = drain_ingest_queue(db, max_items=100, request_id=req_id)
             summary = run_watchdog_cycle(db, request_id=req_id)
-            return {"status": "executed", "request_id": req_id, **summary}
+            return {"status": "executed", "request_id": req_id, "queue_drained": q_res["processed"], **summary}
         finally:
             db.close()
 

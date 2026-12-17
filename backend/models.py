@@ -363,3 +363,60 @@ class ShiftRosterEntry(Base):
     escalation_channel: Mapped[str] = mapped_column(String(120), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class ChangeRecord(Base):
+    """ITIL Change / Deployment log enabling Change-Aware Incident Root Cause Correlation."""
+
+    __tablename__ = "change_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    change_code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False, index=True)
+    site_code: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    change_type: Mapped[str] = mapped_column(String(32), nullable=False)  # APP_DEPLOY | NETWORK_CONFIG | DB_MIGRATION | SECURITY_PATCH | INFRA_IAC
+    target_host: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    client_vlan: Mapped[str] = mapped_column(String(64), default="ALL", nullable=False)
+    commit_or_ref: Mapped[str] = mapped_column(String(120), nullable=False)
+    rollback_plan: Mapped[str] = mapped_column(Text, nullable=False)
+    risk_level: Mapped[str] = mapped_column(String(16), default="MEDIUM", nullable=False)  # LOW | MEDIUM | HIGH
+    status: Mapped[str] = mapped_column(String(24), default="PLANNED", nullable=False)  # PLANNED | APPROVED | DEPLOYED | ROLLED_BACK | FAILED
+    requested_by: Mapped[str] = mapped_column(String(120), nullable=False)
+    approved_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    deployed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
+
+
+class ShadowAssetFinding(Base):
+    """Detected host/IP generating telemetry without a registered CMDB entry or agent."""
+
+    __tablename__ = "shadow_asset_findings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    hostname: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    ip_address: Mapped[str] = mapped_column(String(64), nullable=False)
+    site_code: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    detected_from_tool: Mapped[str] = mapped_column(String(48), nullable=False)
+    detection_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="UNMANAGED", nullable=False)  # UNMANAGED | ONBOARDED_TO_CMDB | FALSE_POSITIVE
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
+    resolved_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+
+
+class ServiceApiKey(Base):
+    """Scoped, expiring machine-to-machine API key (only SHA-256 hash stored)."""
+
+    __tablename__ = "service_api_keys"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    key_prefix: Mapped[str] = mapped_column(String(16), nullable=False)
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    scopes: Mapped[str] = mapped_column(String(255), nullable=False)
+    site_code: Mapped[str] = mapped_column(String(32), default="ALL", nullable=False)
+    created_by: Mapped[str] = mapped_column(String(120), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)

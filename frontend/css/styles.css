@@ -1012,6 +1012,19 @@ input[type="number"] {
   font-size: 16px;
 }
 
+/* Wallboard TV 24/7 Command Center Mode */
+body.wallboard-mode .sidebar {
+  display: none;
+}
+
+body.wallboard-mode .app-shell {
+  grid-template-columns: 1fr;
+}
+
+body.wallboard-mode .kpi-value {
+  font-size: 36px;
+}
+
 /* Subtle Motion */
 @keyframes fadeSlideUp {
   from {

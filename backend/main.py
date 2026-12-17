@@ -18,13 +18,25 @@ from sqlalchemy import func, select
 from backend.config import get_settings
 from backend.database import SessionLocal, init_db
 from backend.distributed import DistributedLock
-from backend.models import Alert, CapaAction, DeadLetterEvent, GuardrailAction, SyntheticMonitor, Ticket, VulnerabilityFinding
+from backend.models import (
+    Alert,
+    CapaAction,
+    DeadLetterEvent,
+    GuardrailAction,
+    ShadowAssetFinding,
+    SyntheticMonitor,
+    Ticket,
+    VulnerabilityFinding,
+)
 from backend.routers.auth_router import router as auth_router
+from backend.routers.enterprise_router import router as enterprise_router
 from backend.routers.fullstack_router import router as fullstack_router
 from backend.routers.guardrail_router import router as guardrail_router
 from backend.routers.ops_router import router as ops_router
 from backend.routers.snoc_router import router as snoc_router
 from backend.seed import seed_demo_data
+from backend.services.enterprise_service import verify_service_api_key
+from backend.services.ingest_queue import get_queue_depth
 from backend.services.watchdog_service import run_watchdog_cycle
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -78,7 +90,7 @@ async def lifespan(_app: FastAPI):
 _settings = get_settings()
 app = FastAPI(
     title="SNOC-Flow Automation Suite",
-    version="4.0.0",
+    version="5.0.0",
     docs_url=None if _settings.is_production else "/api/docs",
     openapi_url=None if _settings.is_production else "/openapi.json",
     redoc_url=None,
@@ -97,6 +109,7 @@ app.add_middleware(
         "X-Webhook-Timestamp",
         "X-Webhook-Source",
         "X-CSRF-Token",
+        "X-API-Key",
     ],
 )
 
@@ -197,10 +210,24 @@ def public_system_config() -> dict:
 
 @app.get("/metrics", include_in_schema=False)
 def prometheus_metrics(request: Request) -> Response:
-    """Expose live operational telemetry metrics, protected by Bearer token in production."""
+    """Expose live operational telemetry metrics, protected by Bearer token or scoped API key."""
     settings = get_settings()
     expected_token = settings.snoc_metrics_token.strip()
-    if expected_token or settings.is_production:
+    api_key_hdr = request.headers.get("X-API-Key", "").strip()
+    auth_ok = False
+
+    if api_key_hdr:
+        db_auth = SessionLocal()
+        try:
+            auth_ok = verify_service_api_key(db_auth, api_key_hdr, required_scope="read:metrics") is not None
+        finally:
+            db_auth.close()
+        if not auth_ok:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Service API Key /metrics tidak valid atau kurang scope read:metrics",
+            )
+    elif expected_token or settings.is_production:
         auth_header = request.headers.get("Authorization", "")
         provided = auth_header[len("Bearer ") :].strip() if auth_header.startswith("Bearer ") else ""
         if not expected_token or not provided or not hmac.compare_digest(expected_token, provided):
@@ -218,6 +245,8 @@ def prometheus_metrics(request: Request) -> Response:
     g_mon_down = Gauge("snoc_monitors_down", "Full-stack synthetic monitors currently DOWN or DEGRADED", registry=registry)
     g_vulns_ch = Gauge("snoc_vulns_open_critical_high", "Open Critical/High CVE findings", registry=registry)
     g_capa_od = Gauge("snoc_capa_overdue", "Overdue ISO 9001 CAPA items", registry=registry)
+    g_shadow = Gauge("snoc_shadow_assets_unmanaged", "Detected unmanaged Shadow IT hosts", registry=registry)
+    g_qdepth = Gauge("snoc_ingest_queue_depth", "Pending items in async alert ingestion queue", registry=registry)
 
     db = SessionLocal()
     try:
@@ -253,6 +282,10 @@ def prometheus_metrics(request: Request) -> Response:
         g_capa_od.set(
             int(db.scalar(select(func.count(CapaAction.id)).where(CapaAction.status == "OVERDUE")) or 0)
         )
+        g_shadow.set(
+            int(db.scalar(select(func.count(ShadowAssetFinding.id)).where(ShadowAssetFinding.status == "UNMANAGED")) or 0)
+        )
+        g_qdepth.set(int(get_queue_depth()))
     finally:
         db.close()
 
@@ -264,6 +297,7 @@ app.include_router(snoc_router)
 app.include_router(guardrail_router)
 app.include_router(ops_router)
 app.include_router(fullstack_router)
+app.include_router(enterprise_router)
 
 if FRONTEND_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")

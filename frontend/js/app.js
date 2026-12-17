@@ -31,7 +31,13 @@
       title: "Full-Stack Monitoring, Vulnerability Management & CAPA (v4.0)",
       subtitle: "Synthetic App/DB/SSL/K8s Probing, CVE SLA Tracking (Trivy/Wazuh/Checkov), ISO 9001 CAPA & Roster 24/7",
     },
+    enterprise: {
+      title: "ITIL Change Correlation, Shadow IT, API Keys & WORM Archive (v5.0)",
+      subtitle: "Lacak deploy CI/CD, deteksi aset tak terdaftar (Shadow IT), API key ber-scope, serta ekspor WORM ISO 27001",
+    },
   };
+
+  let liveEventSource = null;
 
   const state = {
     user: null,
@@ -141,6 +147,12 @@
   }
 
   function handleSessionExpired() {
+    if (liveEventSource) {
+      liveEventSource.close();
+      liveEventSource = null;
+    }
+    document.body.classList.remove("wallboard-mode");
+    el("live-stream-badge").textContent = "SSE: OFF";
     state.user = null;
     el("app-shell").classList.add("hidden");
     el("login-view").classList.remove("hidden");
@@ -202,6 +214,7 @@
     el("nav-badge-tickets").textContent = String(summary.open_tickets);
     el("nav-badge-guardrails").textContent = String(summary.pending_guardrails);
     el("nav-badge-vulns").textContent = String(summary.vulns_critical_high || 0);
+    el("nav-badge-shadow").textContent = String(summary.shadow_assets_unmanaged || 0);
 
     el("kpi-mtta-mttr").textContent = `${summary.mtta_minutes || 0} / ${summary.mttr_minutes || 0}`;
     el("kpi-mtta-mttr-sub").textContent = `MTTD ${summary.mttd_minutes || 0} mnt • OLA ${summary.ola_compliance_pct || 100}%`;
@@ -622,6 +635,13 @@
         apiFetch(`/api/v1/ops/roster${q}`),
       ]);
       renderFullstackV4(monitors, vulns, capas, roster);
+
+      const [changes, shadows] = await Promise.all([
+        apiFetch(`/api/v1/changes${q}`),
+        apiFetch(`/api/v1/ops/shadow-assets${q}`),
+      ]);
+      const apiKeys = state.user && state.user.role === "MANAGER" ? await apiFetch("/api/v1/auth/api-keys") : [];
+      renderEnterpriseV5(changes, shadows, apiKeys);
     } catch (err) {
       el("global-error-text").textContent = err.message;
       errBanner.classList.remove("hidden");
@@ -653,15 +673,22 @@
       }
 
       const recallBox = el("drawer-recall-box");
+      const changeBox = el("drawer-change-box");
       const enrichBox = el("drawer-enrichment-box");
       const enrichContent = el("drawer-enrichment-content");
       enrichContent.replaceChildren();
       recallBox.classList.add("hidden");
+      changeBox.classList.add("hidden");
       enrichBox.classList.add("hidden");
 
       if (t.enrichment_json) {
         try {
           const enr = JSON.parse(t.enrichment_json);
+          if (enr.suspected_change) {
+            const sc = enr.suspected_change;
+            changeBox.textContent = `Suspected Change (${sc.change_code}): ${sc.title} [${sc.commit_or_ref}] — Rollback: ${sc.rollback_plan}`;
+            changeBox.classList.remove("hidden");
+          }
           if (enr.historical_guidance) {
             const hg = enr.historical_guidance;
             recallBox.textContent = `Rekomendasi Historis Ledger (dari ${hg.from_ticket} • ${hg.rule_id}): ${hg.proven_resolution} [CAPA: ${hg.preventive_capa}]`;
@@ -1070,6 +1097,127 @@
     }
   }
 
+  async function onboardShadow(shadowId) {
+    try {
+      const res = await apiFetch(`/api/v1/ops/shadow-assets/${shadowId}/onboard`, {
+        method: "POST",
+        body: JSON.stringify({
+          client_vlan: "VLAN-10-ClientA",
+          asset_owner: "Platform & Infra Lead",
+          criticality: "HIGH",
+        }),
+      });
+      showToast(`Shadow asset '${res.hostname}' berhasil di-onboard ke CMDB.`);
+      await refreshAllData();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async function revokeApiKey(keyId) {
+    try {
+      await apiFetch(`/api/v1/auth/api-keys/${keyId}`, { method: "DELETE" });
+      showToast(`Service API Key #${keyId} dicabut.`);
+      await refreshAllData();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  function renderEnterpriseV5(changes, shadows, apiKeys) {
+    const cBody = el("changes-tbody");
+    cBody.replaceChildren();
+    for (const c of changes) {
+      const tr = document.createElement("tr");
+      const tdCode = document.createElement("td");
+      tdCode.textContent = `${c.change_code} (${c.site_code})`;
+      const tdHost = document.createElement("td");
+      tdHost.textContent = `${c.change_type} • ${c.target_host}`;
+      const tdTitle = document.createElement("td");
+      tdTitle.textContent = `${c.title} [${c.commit_or_ref}]`;
+      const tdRisk = document.createElement("td");
+      tdRisk.appendChild(makeBadge(c.risk_level, c.risk_level === "HIGH" ? "danger" : "info"));
+      const tdSt = document.createElement("td");
+      tdSt.appendChild(makeBadge(c.status, c.status === "DEPLOYED" ? "success" : "warn"));
+      const tdRb = document.createElement("td");
+      tdRb.textContent = c.rollback_plan;
+      tr.append(tdCode, tdHost, tdTitle, tdRisk, tdSt, tdRb);
+      cBody.appendChild(tr);
+    }
+
+    const isSpvOrMgr = state.user && (state.user.role === "SUPERVISOR" || state.user.role === "MANAGER");
+    const sBody = el("shadow-tbody");
+    sBody.replaceChildren();
+    for (const s of shadows) {
+      const tr = document.createElement("tr");
+      const tdHost = document.createElement("td");
+      tdHost.textContent = `${s.hostname} (${s.ip_address})`;
+      const tdSrc = document.createElement("td");
+      tdSrc.textContent = `${s.detected_from_tool} (${s.detection_count}x)`;
+      const tdSt = document.createElement("td");
+      tdSt.appendChild(makeBadge(s.status, s.status === "UNMANAGED" ? "danger" : "success"));
+      const tdAct = document.createElement("td");
+      if (s.status === "UNMANAGED" && isSpvOrMgr) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-primary btn-sm";
+        btn.textContent = "Onboard ke CMDB";
+        btn.addEventListener("click", () => onboardShadow(s.id));
+        tdAct.appendChild(btn);
+      } else {
+        tdAct.textContent = s.resolved_by || "-";
+      }
+      tr.append(tdHost, tdSrc, tdSt, tdAct);
+      sBody.appendChild(tr);
+    }
+
+    const akList = el("apikeys-list");
+    akList.replaceChildren();
+    for (const k of apiKeys) {
+      const card = document.createElement("div");
+      card.className = "handover-item";
+      const head = document.createElement("div");
+      head.className = "handover-head";
+      const title = document.createElement("strong");
+      title.textContent = `${k.name} (${k.key_prefix}...)`;
+      const isRevoked = Boolean(k.revoked_at);
+      head.append(title, makeBadge(isRevoked ? "REVOKED" : k.scopes, isRevoked ? "danger" : "success"));
+      card.appendChild(head);
+      if (!isRevoked) {
+        const revBtn = document.createElement("button");
+        revBtn.type = "button";
+        revBtn.className = "btn btn-danger-outline btn-sm";
+        revBtn.textContent = "Cabut Key";
+        revBtn.addEventListener("click", () => revokeApiKey(k.id));
+        card.appendChild(revBtn);
+      }
+      akList.appendChild(card);
+    }
+  }
+
+  function startSseStream() {
+    if (liveEventSource) liveEventSource.close();
+    if (typeof EventSource === "undefined") return;
+    const badge = el("live-stream-badge");
+    badge.textContent = "SSE: CONNECTING";
+    liveEventSource = new EventSource("/api/v1/events/stream");
+    liveEventSource.addEventListener("connected", () => {
+      badge.textContent = "SSE: LIVE";
+      badge.className = "badge badge-success";
+    });
+    const onLiveUpdate = () => {
+      if (state.user) refreshAllData();
+    };
+    liveEventSource.addEventListener("ticket_created", onLiveUpdate);
+    liveEventSource.addEventListener("ticket_correlated", onLiveUpdate);
+    liveEventSource.addEventListener("ticket_updated", onLiveUpdate);
+    liveEventSource.addEventListener("change_event", onLiveUpdate);
+    liveEventSource.onerror = () => {
+      badge.textContent = "SSE: RECONNECT";
+      badge.className = "badge badge-warn";
+    };
+  }
+
   function enterAuthenticatedUI(user) {
     state.user = user;
     el("login-view").classList.add("hidden");
@@ -1101,9 +1249,12 @@
     el("custom-playground-card").classList.toggle("hidden", !isSupervisorOrManager);
     el("run-probes-btn").classList.toggle("hidden", !isSupervisorOrManager);
     el("supervisor-monitor-box").classList.toggle("hidden", !isSupervisorOrManager);
+    el("supervisor-change-box").classList.toggle("hidden", !isSupervisorOrManager);
     el("verify-audit-btn").classList.toggle("hidden", !isSupervisorOrManager);
     el("manager-allowlist-box").classList.toggle("hidden", user.role !== "MANAGER");
+    el("manager-enterprise-box").classList.toggle("hidden", user.role !== "MANAGER");
 
+    startSseStream();
     refreshAllData();
   }
 
@@ -1553,8 +1704,85 @@
       }
     });
 
+    el("wallboard-toggle-btn").addEventListener("click", () => {
+      const enabled = document.body.classList.toggle("wallboard-mode");
+      if (enabled) applyTheme("dark");
+      showToast(enabled ? "Mode Wallboard TV 24/7 aktif (Tekan Esc untuk keluar)." : "Mode Wallboard TV dinonaktifkan.");
+    });
+
+    el("drawer-pir-btn").addEventListener("click", () => {
+      if (!state.selectedTicketId) return;
+      window.location.href = `/api/v1/tickets/${state.selectedTicketId}/pir/download`;
+    });
+
+    el("change-create-form").addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      try {
+        const created = await apiFetch("/api/v1/changes", {
+          method: "POST",
+          body: JSON.stringify({
+            site_code: el("chg-site").value,
+            title: el("chg-title").value.trim(),
+            change_type: el("chg-type").value,
+            target_host: el("chg-host").value.trim(),
+            commit_or_ref: el("chg-ref").value.trim(),
+            rollback_plan: el("chg-rollback").value.trim(),
+            risk_level: el("chg-risk").value,
+            deploy_immediately: el("chg-risk").value !== "HIGH" || (state.user && state.user.role === "MANAGER"),
+          }),
+        });
+        el("change-create-form").reset();
+        showToast(`Change ${created.change_code} (${created.status}) dicatat.`);
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("apikey-create-form").addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      try {
+        const res = await apiFetch("/api/v1/auth/api-keys", {
+          method: "POST",
+          body: JSON.stringify({
+            name: el("ak-name").value.trim(),
+            scopes: [el("ak-scope").value],
+            site_code: "ALL",
+            expires_days: 90,
+          }),
+        });
+        el("apikey-create-form").reset();
+        const banner = el("new-apikey-banner");
+        banner.textContent = `TOKEN BARU (simpan sekarang, tampil hanya 1x): ${res.plaintext_token}`;
+        banner.classList.remove("hidden");
+        showToast("Service API Key berhasil dibuat.");
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("export-worm-btn").addEventListener("click", async () => {
+      try {
+        const res = await apiFetch("/api/v1/ops/audit-archive/export");
+        const blob = new Blob([res.jsonl_content], { type: "application/x-ndjson" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `snoc_audit_worm_${res.exported_at_utc}.jsonl`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast(`Arsip WORM (${res.records_count} entri, SHA-256: ${String(res.archive_sha256).slice(0, 12)}...) diunduh.`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
     document.addEventListener("keydown", (evt) => {
       if (evt.key === "Escape") {
+        document.body.classList.remove("wallboard-mode");
         if (!el("password-modal").classList.contains("hidden")) closePasswordModal();
         if (!el("ticket-drawer").classList.contains("hidden")) closeTicketDrawer();
         closeMobileNav();

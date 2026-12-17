@@ -436,3 +436,96 @@ class RosterOut(BaseModel):
     escalation_channel: str
     is_active: bool
     updated_at: datetime
+
+
+class ChangeCreateIn(StrictInModel):
+    site_code: Literal["SEMARANG", "HQ_JAKARTA"]
+    title: str = Field(..., min_length=4, max_length=200)
+    change_type: Literal["APP_DEPLOY", "NETWORK_CONFIG", "DB_MIGRATION", "SECURITY_PATCH", "INFRA_IAC"]
+    target_host: str = Field(..., min_length=1, max_length=100)
+    client_vlan: str = Field(default="ALL", min_length=2, max_length=64)
+    commit_or_ref: str = Field(..., min_length=2, max_length=120)
+    rollback_plan: str = Field(..., min_length=5, max_length=1000)
+    risk_level: Literal["LOW", "MEDIUM", "HIGH"] = "MEDIUM"
+    deploy_immediately: bool = False
+
+
+class ChangeUpdateIn(StrictInModel):
+    status: Literal["PLANNED", "APPROVED", "DEPLOYED", "ROLLED_BACK", "FAILED"]
+
+
+class ChangeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    change_code: str
+    site_code: str
+    title: str
+    change_type: str
+    target_host: str
+    client_vlan: str
+    commit_or_ref: str
+    rollback_plan: str
+    risk_level: str
+    status: str
+    requested_by: str
+    approved_by: Optional[str]
+    deployed_at: Optional[datetime]
+    created_at: datetime
+
+
+class CmdbSyncItemIn(StrictInModel):
+    hostname: str = Field(..., min_length=2, max_length=100)
+    ip_address: str = Field(..., min_length=3, max_length=64)
+    site_code: Literal["SEMARANG", "HQ_JAKARTA"]
+    client_vlan: str = Field(..., min_length=2, max_length=64)
+    asset_owner: str = Field(..., min_length=2, max_length=120)
+    criticality: Literal["CRITICAL", "HIGH", "MEDIUM"] = "HIGH"
+
+
+class CmdbSyncBatchIn(StrictInModel):
+    source_tool: str = Field(default="Wazuh/Zabbix Discovery", min_length=2, max_length=48)
+    assets: list[CmdbSyncItemIn] = Field(..., min_length=1, max_length=200)
+
+
+class ShadowOnboardIn(StrictInModel):
+    client_vlan: str = Field(default="VLAN-10-ClientA", min_length=2, max_length=64)
+    asset_owner: str = Field(..., min_length=2, max_length=120)
+    criticality: Literal["CRITICAL", "HIGH", "MEDIUM"] = "HIGH"
+
+
+class ShadowAssetOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    hostname: str
+    ip_address: str
+    site_code: str
+    detected_from_tool: str
+    detection_count: int
+    status: str
+    first_seen_at: datetime
+    last_seen_at: datetime
+    resolved_by: Optional[str]
+
+
+class ServiceApiKeyCreateIn(StrictInModel):
+    name: str = Field(..., min_length=3, max_length=120)
+    scopes: list[Literal["read:metrics", "record:change", "sync:cmdb", "ingest:alert"]] = Field(..., min_length=1)
+    site_code: Literal["SEMARANG", "HQ_JAKARTA", "ALL"] = "ALL"
+    expires_days: int = Field(default=90, ge=1, le=365)
+
+
+class ServiceApiKeyOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    key_prefix: str
+    scopes: str
+    site_code: str
+    created_by: str
+    expires_at: datetime
+    last_used_at: Optional[datetime]
+    revoked_at: Optional[datetime]
+    created_at: datetime

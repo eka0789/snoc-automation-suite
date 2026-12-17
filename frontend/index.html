@@ -157,6 +157,11 @@
           <span>Full-Stack &amp; Vuln (v4.0)</span>
           <span id="nav-badge-vulns" class="nav-pill nav-pill-warn tabular">0</span>
         </button>
+        <button type="button" class="nav-item" data-tab="enterprise" role="tab" aria-selected="false">
+          <span class="nav-dot" aria-hidden="true"></span>
+          <span>Change, Shadow IT &amp; Keys (v5.0)</span>
+          <span id="nav-badge-shadow" class="nav-pill nav-pill-warn tabular">0</span>
+        </button>
       </nav>
 
       <div class="sidebar-footer">
@@ -194,7 +199,11 @@
         </div>
 
         <div class="topbar-controls">
+          <span id="live-stream-badge" class="badge badge-neutral">SSE: OFF</span>
           <span id="exec-mode-badge" class="badge badge-info">MODE: DRY_RUN</span>
+          <button id="wallboard-toggle-btn" type="button" class="btn btn-secondary btn-sm">
+            Wallboard TV
+          </button>
           <div id="site-filter-wrap" class="site-filter hidden">
             <label for="site-filter-select" class="sr-only">Filter Site</label>
             <select id="site-filter-select" class="select-input">
@@ -369,6 +378,19 @@
               <p class="sim-compare"><strong>Otomasi:</strong> Probe sintetis memicu tiket otomatis, Trivy Critical CVE membuka tiket SOC + SLA 3 hari, Watchdog mengeskalasi CVE lewat SLA, &amp; CAPA tercatat.</p>
               <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case7_v4_fullstack_vm_devsecops">
                 Jalankan Simulasi 7 (v4.0)
+              </button>
+            </article>
+
+            <article class="sim-card sim-card-wide stagger-6">
+              <div class="sim-top">
+                <span class="badge badge-info">Case 8 (v5.0) &bull; Change Correlation, Shadow IT &amp; 1-Click PIR</span>
+                <span class="sim-metric">ITIL Change &bull; Async Queue &bull; PIR Report</span>
+              </div>
+              <h4>Deploy Change Correlation + Shadow IT Unmanaged + Async Queue + PIR</h4>
+              <p class="sim-compare"><strong>Manual:</strong> L2 bingung mencari perubahan terbaru saat outage, VM liar luput dari CMDB, &amp; laporan Post-Mortem diketik manual.</p>
+              <p class="sim-compare"><strong>Otomasi:</strong> Alert pasca-deploy langsung tertaut ke <code>CHG-xxxx</code>, host tak terdaftar masuk Shadow IT, antrean asinkron ter-drain, &amp; PIR siap unduh.</p>
+              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case8_v5_change_shadow_pir_queue">
+                Jalankan Simulasi 8 (v5.0)
               </button>
             </article>
           </div>
@@ -977,6 +999,102 @@
             </div>
           </div>
         </section>
+
+        <!-- TAB 8: ITIL CHANGE MANAGEMENT, SHADOW IT DISCOVERY, API KEYS & WORM ARCHIVE (v5.0) -->
+        <section id="tab-enterprise" class="tab-panel hidden">
+          <div class="card">
+            <div class="card-header">
+              <h3>ITIL Change / Deployment Log &amp; Change-Aware Correlation</h3>
+              <p class="section-desc">Setiap deployment CI/CD atau change jaringan tercatat; insiden dalam 30 menit pasca-deploy otomatis menandai Suspected Change + Rollback Plan.</p>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Change ID &amp; Site</th>
+                    <th>Tipe &amp; Host</th>
+                    <th>Judul &amp; Ref</th>
+                    <th>Risk</th>
+                    <th>Status</th>
+                    <th>Rollback Plan</th>
+                  </tr>
+                </thead>
+                <tbody id="changes-tbody"></tbody>
+              </table>
+            </div>
+            <div id="supervisor-change-box" class="card card-inset hidden">
+              <h4>Catat Perubahan / Deployment Baru</h4>
+              <form id="change-create-form" class="form-row-3">
+                <input id="chg-title" type="text" required class="text-input" placeholder="Judul change / deploy">
+                <select id="chg-site" class="select-input">
+                  <option value="SEMARANG">SEMARANG</option>
+                  <option value="HQ_JAKARTA">HQ_JAKARTA</option>
+                </select>
+                <select id="chg-type" class="select-input">
+                  <option value="APP_DEPLOY">APP_DEPLOY</option>
+                  <option value="NETWORK_CONFIG">NETWORK_CONFIG</option>
+                  <option value="SECURITY_PATCH">SECURITY_PATCH</option>
+                  <option value="DB_MIGRATION">DB_MIGRATION</option>
+                </select>
+                <input id="chg-host" type="text" required class="text-input" placeholder="Target Host (mis. app-cx-smg-01)">
+                <input id="chg-ref" type="text" required class="text-input" placeholder="Commit SHA / CR Number">
+                <input id="chg-rollback" type="text" required class="text-input" placeholder="Langkah rollback cepat">
+                <select id="chg-risk" class="select-input">
+                  <option value="LOW">Risk: LOW</option>
+                  <option value="MEDIUM" selected>Risk: MEDIUM</option>
+                  <option value="HIGH">Risk: HIGH (Manager CAB)</option>
+                </select>
+                <button type="submit" class="btn btn-primary btn-sm">Catat &amp; Deploy Change</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="two-col-grid">
+            <div class="card">
+              <div class="card-header">
+                <h3>Shadow IT &amp; Unmanaged Asset Discovery</h3>
+                <p class="section-desc">Host/IP yang mengirim telemetri tanpa catatan CMDB otomatis ditandai agar bisa langsung di-onboard.</p>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Hostname / IP</th>
+                      <th>Sumber &amp; Hit</th>
+                      <th>Status</th>
+                      <th>Kontrol</th>
+                    </tr>
+                  </thead>
+                  <tbody id="shadow-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div id="manager-enterprise-box" class="card hidden">
+              <div class="card-header card-header-split">
+                <div>
+                  <h3>Scoped Service API Keys &amp; WORM Audit Archive</h3>
+                  <p class="section-desc">Token mesin ber-scope khusus CI/CD &amp; Prometheus, plus unduhan arsip WORM SHA-256.</p>
+                </div>
+                <button id="export-worm-btn" type="button" class="btn btn-secondary btn-sm">
+                  Unduh WORM Archive (.jsonl)
+                </button>
+              </div>
+              <form id="apikey-create-form" class="form-row-2">
+                <input id="ak-name" type="text" required class="text-input" placeholder="Nama integrasi (mis. GitHub CI Deploy)">
+                <select id="ak-scope" class="select-input">
+                  <option value="record:change">Scope: record:change</option>
+                  <option value="sync:cmdb">Scope: sync:cmdb</option>
+                  <option value="read:metrics">Scope: read:metrics</option>
+                  <option value="ingest:alert">Scope: ingest:alert</option>
+                </select>
+                <button type="submit" class="btn btn-primary btn-sm">Buat Service API Key</button>
+              </form>
+              <div id="new-apikey-banner" class="inline-alert inline-alert-info hidden"></div>
+              <div id="apikeys-list" class="handover-stack"></div>
+            </div>
+          </div>
+        </section>
       </main>
     </div>
   </div>
@@ -1017,6 +1135,8 @@
 
       <div id="drawer-recall-box" class="inline-alert inline-alert-info hidden"></div>
 
+      <div id="drawer-change-box" class="inline-alert inline-alert-warn hidden"></div>
+
       <div id="drawer-enrichment-box" class="card card-inset hidden">
         <h4>Enrichment Otomatis (Threat Intel SOC &amp; Diagnostik NOC)</h4>
         <div id="drawer-enrichment-content" class="stack-sm"></div>
@@ -1025,6 +1145,7 @@
       <div class="drawer-status-actions">
         <button id="drawer-ack-btn" type="button" class="btn btn-secondary btn-sm">Acknowledge</button>
         <button id="drawer-resolve-btn" type="button" class="btn btn-primary btn-sm">Tandai Resolved</button>
+        <button id="drawer-pir-btn" type="button" class="btn btn-secondary btn-sm">Unduh PIR (.md)</button>
       </div>
 
       <div class="card card-inset">

@@ -1312,6 +1312,272 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
         self.assertEqual(cli_main(["verify-audit"]), 0)
 
+    def test_25_change_management_and_change_aware_correlation(self) -> None:
+        with self.TestClient(self.app) as spv, self.TestClient(self.app) as mgr:
+            self._login(spv, "supervisor@transcosmos.local")
+            self._login(mgr, "manager@transcosmos.local")
+
+            # Supervisor cannot immediately deploy a HIGH risk change -> 403
+            denied = spv.post(
+                "/api/v1/changes",
+                json={
+                    "site_code": "SEMARANG",
+                    "title": "Risky Core Switch BGP Edit",
+                    "change_type": "NETWORK_CONFIG",
+                    "target_host": "gw-smg-clientA",
+                    "commit_or_ref": "cr-bgp-01",
+                    "rollback_plan": "Restore BGP neighbor template",
+                    "risk_level": "HIGH",
+                    "deploy_immediately": True,
+                },
+            )
+            self.assertEqual(denied.status_code, 403)
+
+            # Supervisor creates PLANNED HIGH change, Manager deploys -> alerts correlate automatically
+            planned = spv.post(
+                "/api/v1/changes",
+                json={
+                    "site_code": "SEMARANG",
+                    "title": "Upgrade App Worker Pool",
+                    "change_type": "APP_DEPLOY",
+                    "target_host": "app-cx-smg-01",
+                    "client_vlan": "VLAN-10-ClientA",
+                    "commit_or_ref": "sha-v5-hotfix",
+                    "rollback_plan": "kubectl rollout undo deployment/snoc-flow-api",
+                    "risk_level": "HIGH",
+                    "deploy_immediately": False,
+                },
+            )
+            self.assertEqual(planned.status_code, 201)
+            cid = planned.json()["id"]
+            ccode = planned.json()["change_code"]
+
+            self.assertEqual(spv.patch(f"/api/v1/changes/{cid}", json={"status": "DEPLOYED"}).status_code, 403)
+            dep = mgr.patch(f"/api/v1/changes/{cid}", json={"status": "DEPLOYED"})
+            self.assertEqual(dep.status_code, 200)
+            self.assertEqual(dep.json()["status"], "DEPLOYED")
+
+            # Ingest fresh alert on target_host -> must attach suspected_change
+            alert_body = json.dumps(
+                {
+                    "external_id": f"CHG-ALERT-{int(time.time())}",
+                    "source_type": "NOC",
+                    "source_tool": "Zabbix",
+                    "site_code": "SEMARANG",
+                    "host": "app-cx-smg-01",
+                    "rule_id": f"CHG-TEST-RULE-{int(time.time())}",
+                    "rule_level": 11,
+                    "title": "Latency Spike Post Deploy",
+                    "raw_summary": "p99 latency naik 3x",
+                }
+            ).encode("utf-8")
+            sig = self.compute_hmac(alert_body, TEST_HMAC_SECRET)
+            ing = spv.post("/api/v1/ingest/alert", content=alert_body, headers={"X-Webhook-Signature": sig})
+            self.assertEqual(ing.status_code, 202)
+            enrich = ing.json().get("enrichment", {})
+            self.assertIsNotNone(enrich.get("suspected_change"))
+            self.assertEqual(enrich["suspected_change"]["change_code"], ccode)
+
+            # Machine HMAC ingest/change endpoint
+            ci_body = json.dumps(
+                {
+                    "site_code": "HQ_JAKARTA",
+                    "title": "CI Deploy Pipeline #402",
+                    "change_type": "APP_DEPLOY",
+                    "target_host": "app-hq-01",
+                    "commit_or_ref": "gh-run-402",
+                    "rollback_plan": "Redeploy previous tag",
+                    "risk_level": "LOW",
+                    "deploy_immediately": True,
+                }
+            ).encode("utf-8")
+            ci_sig = self.compute_hmac(ci_body, TEST_HMAC_SECRET)
+            ci_res = spv.post("/api/v1/ingest/change", content=ci_body, headers={"X-Webhook-Signature": ci_sig})
+            self.assertEqual(ci_res.status_code, 201)
+
+    def test_26_shadow_it_detection_cmdb_sync_and_onboard(self) -> None:
+        with self.TestClient(self.app) as spv:
+            self._login(spv, "supervisor@transcosmos.local")
+            unknown_host = f"rogue-vm-{int(time.time())}"
+            body = json.dumps(
+                {
+                    "external_id": f"SHD-{int(time.time())}",
+                    "source_type": "SOC",
+                    "source_tool": "Wazuh",
+                    "site_code": "SEMARANG",
+                    "host": unknown_host,
+                    "src_ip": "10.40.77.19",
+                    "rule_id": f"SHD-RULE-{int(time.time())}",
+                    "rule_level": 8,
+                    "title": "Telemetry from Unmanaged Host",
+                    "raw_summary": "Host tidak terdaftar di CMDB",
+                }
+            ).encode("utf-8")
+            sig = self.compute_hmac(body, TEST_HMAC_SECRET)
+            self.assertEqual(spv.post("/api/v1/ingest/alert", content=body, headers={"X-Webhook-Signature": sig}).status_code, 202)
+
+            shadows = spv.get("/api/v1/ops/shadow-assets").json()
+            match = [s for s in shadows if s["hostname"] == unknown_host]
+            self.assertTrue(match)
+            self.assertEqual(match[0]["status"], "UNMANAGED")
+
+            onboarded = spv.post(
+                f"/api/v1/ops/shadow-assets/{match[0]['id']}/onboard",
+                json={"client_vlan": "VLAN-10-ClientA", "asset_owner": "Infra Team", "criticality": "HIGH"},
+            )
+            self.assertEqual(onboarded.status_code, 200)
+            self.assertEqual(onboarded.json()["hostname"], unknown_host)
+
+            sync_res = spv.post(
+                "/api/v1/cmdb/sync",
+                json={
+                    "source_tool": "Wazuh Discovery",
+                    "assets": [
+                        {
+                            "hostname": f"synced-host-{int(time.time())}",
+                            "ip_address": "10.40.3.12",
+                            "site_code": "SEMARANG",
+                            "client_vlan": "VLAN-10-ClientA",
+                            "asset_owner": "Cloud Ops",
+                            "criticality": "MEDIUM",
+                        }
+                    ],
+                },
+            )
+            self.assertEqual(sync_res.status_code, 200)
+            self.assertGreaterEqual(sync_res.json()["created"], 1)
+
+    def test_27_post_incident_report_pir_and_site_idor(self) -> None:
+        with self.TestClient(self.app) as spv, self.TestClient(self.app) as hq:
+            self._login(spv, "supervisor@transcosmos.local")
+            self._login(hq, "hq.operator@transcosmos.local")
+
+            smg_tickets = spv.get("/api/v1/tickets").json()
+            tid = smg_tickets[0]["id"]
+
+            # Cross-site HQ user cannot view/download Semarang PIR -> 403
+            self.assertEqual(hq.get(f"/api/v1/tickets/{tid}/pir").status_code, 403)
+            self.assertEqual(hq.get(f"/api/v1/tickets/{tid}/pir/download").status_code, 403)
+
+            pir = spv.get(f"/api/v1/tickets/{tid}/pir")
+            self.assertEqual(pir.status_code, 200)
+            self.assertIn("Post-Incident Report (PIR)", pir.json()["markdown_report"])
+            self.assertIn("Root Cause Analysis", pir.json()["markdown_report"])
+
+            dl = spv.get(f"/api/v1/tickets/{tid}/pir/download")
+            self.assertEqual(dl.status_code, 200)
+            self.assertIn("attachment; filename=\"PIR-", dl.headers.get("content-disposition", ""))
+
+    def test_28_scoped_api_keys_worm_archive_and_sso_mapping(self) -> None:
+        from backend.cli import main as cli_main
+        from backend.services.enterprise_service import map_sso_groups_to_role
+
+        prev_tok = os.environ.get("SNOC_METRICS_TOKEN")
+        try:
+            os.environ["SNOC_METRICS_TOKEN"] = "prom-secret-v5-2026"
+            self.get_settings.cache_clear()
+
+            with self.TestClient(self.app) as mgr, self.TestClient(self.app) as l1:
+                self._login(mgr, "manager@transcosmos.local")
+                self._login(l1, "l1.operator@transcosmos.local")
+
+                # L1 cannot create API key or export WORM archive -> 403
+                self.assertEqual(
+                    l1.post("/api/v1/auth/api-keys", json={"name": "Nope", "scopes": ["read:metrics"]}).status_code,
+                    403,
+                )
+                self.assertEqual(l1.get("/api/v1/ops/audit-archive/export").status_code, 403)
+
+                # Manager creates scoped read:metrics API key
+                created = mgr.post(
+                    "/api/v1/auth/api-keys",
+                    json={"name": "Prometheus Scraper", "scopes": ["read:metrics"], "site_code": "ALL", "expires_days": 30},
+                )
+                self.assertEqual(created.status_code, 201)
+                key_id = created.json()["api_key"]["id"]
+                raw_key = created.json()["plaintext_token"]
+
+                # Scoped key accesses /metrics successfully
+                m_ok = mgr.get("/metrics", headers={"X-API-Key": raw_key})
+                self.assertEqual(m_ok.status_code, 200)
+                self.assertIn("snoc_shadow_assets_unmanaged", m_ok.text)
+                self.assertIn("snoc_ingest_queue_depth", m_ok.text)
+
+                # Wrong scope cannot access /api/v1/ingest/change -> 401
+                self.assertEqual(
+                    mgr.post("/api/v1/ingest/change", content=b"{}", headers={"X-API-Key": raw_key}).status_code,
+                    401,
+                )
+
+                # Revoking key immediately blocks /metrics -> 401
+                rev = mgr.delete(f"/api/v1/auth/api-keys/{key_id}")
+                self.assertEqual(rev.status_code, 200)
+                self.assertEqual(mgr.get("/metrics", headers={"X-API-Key": raw_key}).status_code, 401)
+
+                # WORM archive export succeeds and matches valid hash chain
+                worm = mgr.get("/api/v1/ops/audit-archive/export")
+                self.assertEqual(worm.status_code, 200)
+                self.assertTrue(worm.json()["chain_valid"])
+                self.assertGreaterEqual(worm.json()["records_count"], 1)
+                self.assertEqual(len(worm.json()["archive_sha256"]), 64)
+
+                # SSO providers endpoint + group mapping helper
+                sso = mgr.get("/api/v1/auth/sso/providers")
+                self.assertEqual(sso.status_code, 200)
+                self.assertEqual(map_sso_groups_to_role(["SNOC-L1", "SNOC-Supervisors"]), "SUPERVISOR")
+                self.assertEqual(map_sso_groups_to_role(["SNOC-Managers"]), "MANAGER")
+                self.assertEqual(map_sso_groups_to_role(["UnmappedGroup"]), "L1_OPERATOR")
+        finally:
+            if prev_tok is None:
+                os.environ.pop("SNOC_METRICS_TOKEN", None)
+            else:
+                os.environ["SNOC_METRICS_TOKEN"] = prev_tok
+            self.get_settings.cache_clear()
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as worm_dir:
+            self.assertEqual(cli_main(["export-audit-worm", "--out-dir", worm_dir]), 0)
+
+    def test_29_sse_stream_async_queue_and_case8_simulator(self) -> None:
+        from backend.services.ingest_queue import clear_local_queue_for_test
+
+        clear_local_queue_for_test()
+        with self.TestClient(self.app) as anon, self.TestClient(self.app) as spv:
+            self.assertEqual(anon.get("/api/v1/events/stream?once=true").status_code, 401)
+
+            self._login(spv, "supervisor@transcosmos.local")
+            sse = spv.get("/api/v1/events/stream?once=true")
+            self.assertEqual(sse.status_code, 200)
+            self.assertIn("text/event-stream", sse.headers.get("content-type", ""))
+            self.assertIn("event: connected", sse.text)
+
+            # Enqueue async alert via HMAC, then drain cleanly
+            q_body = json.dumps(
+                {
+                    "external_id": f"ASYNC-{int(time.time())}",
+                    "source_type": "NOC",
+                    "source_tool": "Prometheus",
+                    "site_code": "SEMARANG",
+                    "host": "app-cx-smg-01",
+                    "rule_id": "ZABBIX-CPU-95",
+                    "rule_level": 10,
+                    "title": "Async Queue Burst Alert",
+                    "raw_summary": "Buffered through async queue",
+                }
+            ).encode("utf-8")
+            q_sig = self.compute_hmac(q_body, TEST_HMAC_SECRET)
+            enq = anon.post("/api/v1/ingest/alert/async", content=q_body, headers={"X-Webhook-Signature": q_sig})
+            self.assertEqual(enq.status_code, 202)
+            self.assertTrue(enq.json()["queued"])
+
+            dr = spv.post("/api/v1/ops/queue/drain")
+            self.assertEqual(dr.status_code, 200)
+            self.assertGreaterEqual(dr.json()["processed"], 1)
+
+            c8 = spv.post("/api/v1/simulator/run/case8_v5_change_shadow_pir_queue")
+            self.assertEqual(c8.status_code, 200, c8.text)
+            self.assertGreaterEqual(c8.json()["metrics"]["queue_processed"], 1)
+            self.assertTrue(c8.json()["metrics"]["change_code"].startswith("CHG-"))
+
 
 if __name__ == "__main__":
     unittest.main()

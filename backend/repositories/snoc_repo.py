@@ -14,12 +14,15 @@ from backend.models import (
     Asset,
     AuditLog,
     CapaAction,
+    ChangeRecord,
     DeadLetterEvent,
     DecisionLedgerEntry,
     GuardrailAction,
     MaintenanceWindow,
     NotificationLog,
     RefreshToken,
+    ServiceApiKey,
+    ShadowAssetFinding,
     ShiftHandover,
     ShiftRosterEntry,
     SyntheticMonitor,
@@ -616,3 +619,94 @@ class SnocRepository:
                 ShiftRosterEntry.shift_name == shift_name,
             )
         )
+
+    # --- v5.0 ITIL Change Management ---
+    def next_change_code(self) -> str:
+        year = utc_now().year
+        max_id = int(self.db.scalar(select(func.coalesce(func.max(ChangeRecord.id), 0))) or 0)
+        return f"CHG-{year}-{max_id + 1:04d}"
+
+    def list_changes(self, site_scope: str, requested_site: Optional[str] = None) -> list[ChangeRecord]:
+        stmt = select(ChangeRecord).order_by(ChangeRecord.id.desc())
+        stmt = _apply_site_filter(stmt, ChangeRecord, site_scope, requested_site)
+        return list(self.db.scalars(stmt).all())
+
+    def get_change_by_id(self, change_id: int) -> Optional[ChangeRecord]:
+        return self.db.get(ChangeRecord, change_id)
+
+    def find_recent_deployed_change(
+        self,
+        site_code: str,
+        host: str,
+        client_vlan: str,
+        window_minutes: int,
+    ) -> Optional[ChangeRecord]:
+        cutoff = utc_now() - timedelta(minutes=window_minutes)
+        return self.db.scalar(
+            select(ChangeRecord)
+            .where(
+                ChangeRecord.site_code == site_code,
+                ChangeRecord.status == "DEPLOYED",
+                ChangeRecord.deployed_at.is_not(None),
+                ChangeRecord.deployed_at >= cutoff,
+                (ChangeRecord.target_host == host)
+                | (ChangeRecord.client_vlan == client_vlan)
+                | (ChangeRecord.target_host == "*"),
+            )
+            .order_by(ChangeRecord.deployed_at.desc())
+        )
+
+    # --- v5.0 Shadow IT Discovery ---
+    def upsert_shadow_asset(
+        self,
+        hostname: str,
+        ip_address: str,
+        site_code: str,
+        detected_from_tool: str,
+    ) -> tuple[ShadowAssetFinding, bool]:
+        existing = self.db.scalar(
+            select(ShadowAssetFinding).where(
+                ShadowAssetFinding.site_code == site_code,
+                ShadowAssetFinding.hostname == hostname,
+                ShadowAssetFinding.status == "UNMANAGED",
+            )
+        )
+        now = utc_now()
+        if existing:
+            existing.detection_count += 1
+            existing.last_seen_at = now
+            if ip_address and ip_address != "unknown":
+                existing.ip_address = ip_address
+            return existing, False
+
+        finding = ShadowAssetFinding(
+            hostname=hostname,
+            ip_address=ip_address or "unknown",
+            site_code=site_code,
+            detected_from_tool=detected_from_tool,
+            detection_count=1,
+            status="UNMANAGED",
+            first_seen_at=now,
+            last_seen_at=now,
+        )
+        self.db.add(finding)
+        self.db.flush()
+        return finding, True
+
+    def list_shadow_assets(self, site_scope: str, requested_site: Optional[str] = None) -> list[ShadowAssetFinding]:
+        stmt = select(ShadowAssetFinding).order_by(ShadowAssetFinding.last_seen_at.desc(), ShadowAssetFinding.id.desc())
+        stmt = _apply_site_filter(stmt, ShadowAssetFinding, site_scope, requested_site)
+        return list(self.db.scalars(stmt).all())
+
+    def get_shadow_asset_by_id(self, shadow_id: int) -> Optional[ShadowAssetFinding]:
+        return self.db.get(ShadowAssetFinding, shadow_id)
+
+    # --- v5.0 Scoped Service API Keys ---
+    def list_api_keys(self) -> list[ServiceApiKey]:
+        return list(self.db.scalars(select(ServiceApiKey).order_by(ServiceApiKey.id.desc())).all())
+
+    def get_api_key_by_id(self, key_id: int) -> Optional[ServiceApiKey]:
+        return self.db.get(ServiceApiKey, key_id)
+
+    def get_api_key_by_hash(self, key_hash: str) -> Optional[ServiceApiKey]:
+        return self.db.scalar(select(ServiceApiKey).where(ServiceApiKey.key_hash == key_hash))

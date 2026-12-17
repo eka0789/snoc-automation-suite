@@ -17,6 +17,7 @@ def _build_engine():
     connect_args = {}
     if settings.snoc_db_url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
+        connect_args["timeout"] = 15
     return create_engine(
         settings.snoc_db_url,
         connect_args=connect_args,
