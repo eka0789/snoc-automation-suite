@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/static/css/styles.css">
 </head>
 <body>
-  <a href="#main-content" class="skip-link">Lewati ke konten utama</a>
+  <a href="#main-content" class="skip-link" data-i18n="skip_to_main">Lewati ke konten utama</a>
 
   <!-- Live Toast Container -->
   <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
@@ -15,17 +15,22 @@
   <!-- Login View -->
   <section id="login-view" class="login-shell">
     <div class="login-card">
-      <div class="login-brand">
-        <div class="brand-mark" aria-hidden="true">SF</div>
-        <div>
-          <span id="env-mode-badge" class="eyebrow">PT Transcosmos Indonesia &mdash; SNOC Command Center</span>
-          <h1>SNOC-Flow Automation Suite</h1>
+      <div class="login-brand login-brand-row">
+        <div class="login-brand-left">
+          <div class="brand-mark" aria-hidden="true">SF</div>
+          <div>
+            <span id="env-mode-badge" class="eyebrow">PT Transcosmos Indonesia &mdash; SNOC Command Center</span>
+            <h1>SNOC-Flow Automation Suite</h1>
+          </div>
+        </div>
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" class="lang-btn active" data-lang="id" aria-pressed="true">ID</button>
+          <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
         </div>
       </div>
 
-      <p class="login-subtitle">
-        Platform otomasi <strong>NOC + SOC &rarr; SNOC</strong>: deduplikasi alert 10-menit,
-        korelasi silang insiden, guardrail <em>human-in-the-loop</em>, serta jejak audit ISO 27001.
+      <p class="login-subtitle" data-i18n="login_subtitle">
+        Platform otomasi NOC + SOC &rarr; SNOC: deduplikasi alert 10-menit, korelasi silang insiden, guardrail human-in-the-loop, serta jejak audit ISO 27001.
       </p>
 
       <div id="login-error" class="inline-alert inline-alert-danger hidden" role="alert">
@@ -34,7 +39,7 @@
 
       <form id="login-form" class="stack-md" novalidate>
         <div class="form-group">
-          <label for="login-email">Email Operasional</label>
+          <label for="login-email" data-i18n="login_email_label">Email Operasional</label>
           <input
             id="login-email"
             name="email"
@@ -46,19 +51,20 @@
         </div>
 
         <div class="form-group">
-          <label for="login-password">Kata Sandi</label>
+          <label for="login-password" data-i18n="login_password_label">Kata Sandi</label>
           <input
             id="login-password"
             name="password"
             type="password"
             autocomplete="current-password"
             required
+            data-i18n-placeholder="login_password_ph"
             placeholder="Masukkan kata sandi"
           >
         </div>
 
         <div id="login-totp-group" class="form-group hidden">
-          <label for="login-totp">Kode MFA (TOTP 6 Digit)</label>
+          <label for="login-totp" data-i18n="login_totp_label">Kode MFA (TOTP 6 Digit)</label>
           <input
             id="login-totp"
             name="totp_code"
@@ -66,18 +72,19 @@
             inputmode="numeric"
             autocomplete="one-time-code"
             maxlength="8"
+            data-i18n-placeholder="login_totp_ph"
             placeholder="Masukkan 6 digit dari Authenticator"
           >
         </div>
 
-        <button id="login-submit-btn" type="submit" class="btn btn-primary btn-full">
+        <button id="login-submit-btn" type="submit" class="btn btn-primary btn-full" data-i18n="login_submit">
           Masuk ke Command Center
         </button>
       </form>
 
       <div id="demo-accounts-box" class="demo-accounts-box hidden">
         <div class="demo-accounts-header">
-          <strong>Akun Demo Lokal (Terisolasi)</strong>
+          <strong data-i18n="login_demo_title">Akun Demo Lokal (Terisolasi)</strong>
           <span id="demo-pass-hint-label">Mode Demo Lokal</span>
         </div>
         <div class="demo-role-grid">
@@ -85,6 +92,7 @@
             type="button"
             class="btn btn-secondary btn-sm demo-fill-btn"
             data-email="supervisor@transcosmos.local"
+            data-i18n="role_spv_smg"
           >
             Supervisor (Semarang)
           </button>
@@ -92,6 +100,7 @@
             type="button"
             class="btn btn-secondary btn-sm demo-fill-btn"
             data-email="l1.operator@transcosmos.local"
+            data-i18n="role_l1_smg"
           >
             L1 Operator (Semarang)
           </button>
@@ -99,6 +108,7 @@
             type="button"
             class="btn btn-secondary btn-sm demo-fill-btn"
             data-email="manager@transcosmos.local"
+            data-i18n="role_mgr_all"
           >
             IT Manager (All Sites)
           </button>
@@ -128,43 +138,43 @@
       <nav class="sidebar-nav" role="tablist" aria-orientation="vertical">
         <button type="button" class="nav-item active" data-tab="overview" role="tab" aria-selected="true">
           <span class="nav-dot" aria-hidden="true"></span>
-          <span>Overview &amp; Simulator</span>
+          <span data-i18n="nav_overview">Overview &amp; Simulator</span>
         </button>
         <button type="button" class="nav-item" data-tab="tickets" role="tab" aria-selected="false">
           <span class="nav-dot" aria-hidden="true"></span>
-          <span>Tiket SNOC (GLPI)</span>
+          <span data-i18n="nav_tickets">Tiket SNOC (GLPI)</span>
           <span id="nav-badge-tickets" class="nav-pill tabular">0</span>
         </button>
         <button type="button" class="nav-item" data-tab="guardrails" role="tab" aria-selected="false">
           <span class="nav-dot" aria-hidden="true"></span>
-          <span>Guardrail &amp; Allowlist</span>
+          <span data-i18n="nav_guardrails">Guardrail &amp; Allowlist</span>
           <span id="nav-badge-guardrails" class="nav-pill nav-pill-warn tabular">0</span>
         </button>
         <button type="button" class="nav-item" data-tab="ops" role="tab" aria-selected="false">
           <span class="nav-dot" aria-hidden="true"></span>
-          <span>Ops Drift &amp; Handover</span>
+          <span data-i18n="nav_ops">Ops Drift &amp; Handover</span>
         </button>
         <button type="button" class="nav-item" data-tab="compliance" role="tab" aria-selected="false">
           <span class="nav-dot" aria-hidden="true"></span>
-          <span>ISO 27001 &amp; Audit Trail</span>
+          <span data-i18n="nav_compliance">ISO 27001 &amp; Audit Trail</span>
         </button>
         <button type="button" class="nav-item" data-tab="playbooks" role="tab" aria-selected="false">
           <span class="nav-dot" aria-hidden="true"></span>
-          <span>Playbook YAML &amp; Ledger</span>
+          <span data-i18n="nav_playbooks">Playbook YAML &amp; Ledger</span>
         </button>
         <button type="button" class="nav-item" data-tab="fullstack" role="tab" aria-selected="false">
           <span class="nav-dot" aria-hidden="true"></span>
-          <span>Full-Stack &amp; Vuln (v4.0)</span>
+          <span data-i18n="nav_fullstack">Full-Stack &amp; Vuln (v4.0)</span>
           <span id="nav-badge-vulns" class="nav-pill nav-pill-warn tabular">0</span>
         </button>
         <button type="button" class="nav-item" data-tab="enterprise" role="tab" aria-selected="false">
           <span class="nav-dot" aria-hidden="true"></span>
-          <span>Change, Shadow IT &amp; Keys (v5.0)</span>
+          <span data-i18n="nav_enterprise">Change, Shadow IT &amp; Keys (v5.0)</span>
           <span id="nav-badge-shadow" class="nav-pill nav-pill-warn tabular">0</span>
         </button>
         <button type="button" class="nav-item" data-tab="connectors" role="tab" aria-selected="false">
           <span class="nav-dot" aria-hidden="true"></span>
-          <span>Connectors &amp; Cloud Hub (v6.0)</span>
+          <span data-i18n="nav_connectors">Connectors &amp; Cloud Hub (v6.0)</span>
           <span id="nav-badge-connectors" class="nav-pill tabular">0</span>
         </button>
       </nav>
@@ -178,13 +188,13 @@
           </div>
         </div>
         <div class="sidebar-actions">
-          <button id="change-pass-open-btn" type="button" class="btn btn-secondary btn-sm">
+          <button id="change-pass-open-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="btn_change_pass">
             Ganti Sandi
           </button>
-          <button id="theme-toggle-btn" type="button" class="btn btn-secondary btn-sm">
+          <button id="theme-toggle-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="theme_dark">
             Mode Gelap
           </button>
-          <button id="logout-btn" type="button" class="btn btn-ghost btn-sm">
+          <button id="logout-btn" type="button" class="btn btn-ghost btn-sm" data-i18n="btn_logout">
             Keluar
           </button>
         </div>
@@ -204,26 +214,30 @@
         </div>
 
         <div class="topbar-controls">
+          <div class="lang-switch" role="group" aria-label="Language">
+            <button type="button" class="lang-btn active" data-lang="id" aria-pressed="true">ID</button>
+            <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
+          </div>
           <span id="live-stream-badge" class="badge badge-neutral">SSE: OFF</span>
           <span id="exec-mode-badge" class="badge badge-info">MODE: DRY_RUN</span>
-          <button id="wallboard-toggle-btn" type="button" class="btn btn-secondary btn-sm">
+          <button id="wallboard-toggle-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="btn_wallboard">
             Wallboard TV
           </button>
           <div id="site-filter-wrap" class="site-filter hidden">
             <label for="site-filter-select" class="sr-only">Filter Site</label>
             <select id="site-filter-select" class="select-input">
-              <option value="ALL">Semua Site (All)</option>
-              <option value="SEMARANG">Site Semarang</option>
-              <option value="HQ_JAKARTA">HQ Jakarta</option>
+              <option value="ALL" data-i18n="site_all">Semua Site (All)</option>
+              <option value="SEMARANG" data-i18n="site_smg">Site Semarang</option>
+              <option value="HQ_JAKARTA" data-i18n="site_hq">HQ Jakarta</option>
             </select>
           </div>
-          <button id="run-watchdog-btn" type="button" class="btn btn-secondary btn-sm hidden">
+          <button id="run-watchdog-btn" type="button" class="btn btn-secondary btn-sm hidden" data-i18n="btn_run_watchdog">
             Jalankan Watchdog
           </button>
-          <button id="refresh-data-btn" type="button" class="btn btn-secondary btn-sm">
+          <button id="refresh-data-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="btn_refresh">
             Segarkan
           </button>
-          <button id="reset-demo-btn" type="button" class="btn btn-danger-outline btn-sm hidden">
+          <button id="reset-demo-btn" type="button" class="btn btn-danger-outline btn-sm hidden" data-i18n="btn_reset_demo">
             Reset Demo
           </button>
         </div>
@@ -233,32 +247,32 @@
         <!-- Global Error Banner with Retry -->
         <div id="global-error-banner" class="inline-alert inline-alert-danger hidden" role="alert">
           <div>
-            <strong>Gagal memuat data operasional:</strong>
+            <strong data-i18n="global_err_title">Gagal memuat data operasional:</strong>
             <span id="global-error-text"></span>
           </div>
-          <button id="retry-load-btn" type="button" class="btn btn-secondary btn-sm">Coba Lagi</button>
+          <button id="retry-load-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="btn_retry">Coba Lagi</button>
         </div>
 
         <!-- TAB 1: OVERVIEW & CASE SIMULATOR -->
         <section id="tab-overview" class="tab-panel active">
           <div id="kpi-grid" class="kpi-grid">
             <article class="kpi-card stagger-1">
-              <span class="kpi-label">Reduksi Alert Noise (Dedup)</span>
+              <span class="kpi-label" data-i18n="kpi_noise_lbl">Reduksi Alert Noise (Dedup)</span>
               <div id="kpi-noise" class="kpi-value tabular">-</div>
               <span id="kpi-noise-sub" class="kpi-sub">0 dari 0 alert dikompresi</span>
             </article>
             <article class="kpi-card stagger-2">
-              <span class="kpi-label">Insiden P1/P2 Aktif &amp; SNOC</span>
+              <span class="kpi-label" data-i18n="kpi_p1p2_lbl">Insiden P1/P2 Aktif &amp; SNOC</span>
               <div id="kpi-p1p2" class="kpi-value tabular">-</div>
               <span id="kpi-p1p2-sub" class="kpi-sub">0 insiden korelasi NOC+SOC</span>
             </article>
             <article class="kpi-card stagger-3">
-              <span class="kpi-label">Antrean Guardrail &amp; Allowlist</span>
+              <span class="kpi-label" data-i18n="kpi_guardrail_lbl">Antrean Guardrail &amp; Allowlist</span>
               <div id="kpi-guardrail" class="kpi-value tabular">-</div>
               <span id="kpi-guardrail-sub" class="kpi-sub">0 salah blokir dicegah</span>
             </article>
             <article class="kpi-card stagger-4">
-              <span class="kpi-label">Skor Kesiapan Audit ISO 27001</span>
+              <span class="kpi-label" data-i18n="kpi_audit_lbl">Skor Kesiapan Audit ISO 27001</span>
               <div id="kpi-audit" class="kpi-value tabular">-</div>
               <span id="kpi-audit-sub" class="kpi-sub">0/0 agen online &bull; handover 0%</span>
             </article>
@@ -266,22 +280,22 @@
 
           <div class="kpi-grid kpi-grid-v4">
             <article class="kpi-card stagger-1">
-              <span class="kpi-label">MTTA / MTTR (Menit)</span>
+              <span class="kpi-label" data-i18n="kpi_mtta_lbl">MTTA / MTTR (Menit)</span>
               <div id="kpi-mtta-mttr" class="kpi-value tabular">-</div>
               <span id="kpi-mtta-mttr-sub" class="kpi-sub">MTTD 0 mnt &bull; OLA 100%</span>
             </article>
             <article class="kpi-card stagger-2">
-              <span class="kpi-label">SLA Klien &amp; Compliance</span>
+              <span class="kpi-label" data-i18n="kpi_sla_lbl">SLA Klien &amp; Compliance</span>
               <div id="kpi-sla-pct" class="kpi-value tabular">-</div>
               <span id="kpi-sla-sub" class="kpi-sub">0 melewati SLA</span>
             </article>
             <article class="kpi-card stagger-3">
-              <span class="kpi-label">Monitor App / DB / SSL / K8s</span>
+              <span class="kpi-label" data-i18n="kpi_monitors_lbl">Monitor App / DB / SSL / Net</span>
               <div id="kpi-monitors" class="kpi-value tabular">-</div>
               <span id="kpi-monitors-sub" class="kpi-sub">0 target terpantau</span>
             </article>
             <article class="kpi-card stagger-4">
-              <span class="kpi-label">CVE Critical/High &amp; CAPA</span>
+              <span class="kpi-label" data-i18n="kpi_vulns_lbl">CVE Critical/High &amp; CAPA</span>
               <div id="kpi-vulns-capa" class="kpi-value tabular">-</div>
               <span id="kpi-vulns-capa-sub" class="kpi-sub">0 CAPA overdue</span>
             </article>
@@ -289,125 +303,125 @@
 
           <div class="section-header">
             <div>
-              <h3>Simulator 6 Case Problem: Manual vs Otomatis SNOC</h3>
-              <p class="section-desc">Jalankan setiap skenario secara langsung untuk membuktikan transformasi operasional di hadapan Manager &amp; GM.</p>
+              <h3 data-i18n="sim_section_title">Simulator 9 Case Problem: Manual vs Otomatis SNOC</h3>
+              <p class="section-desc" data-i18n="sim_section_desc">Jalankan setiap skenario secara langsung untuk membuktikan transformasi operasional di hadapan Manager &amp; GM.</p>
             </div>
           </div>
 
           <div class="simulator-grid">
             <article class="sim-card stagger-1">
               <div class="sim-top">
-                <span class="badge badge-info">Case 1 &bull; Alert Fatigue</span>
-                <span class="sim-metric">Target: -92% Noise</span>
+                <span class="badge badge-info" data-i18n="sim_c1_badge">Case 1 &bull; Alert Fatigue</span>
+                <span class="sim-metric" data-i18n="sim_c1_metric">Target: -92% Noise</span>
               </div>
-              <h4>Badai 25 Alert Beruntun &rarr; 2 Tiket GLPI</h4>
-              <p class="sim-compare"><strong>Manual:</strong> 25 notifikasi membombardir L1 &amp; memicu tiket kembar (~45 menit triase).</p>
-              <p class="sim-compare"><strong>Otomasi:</strong> Kunci deduplikasi 10 menit mengompresi 25 alert menjadi 2 tiket lengkap dengan Runbook &amp; Owner.</p>
-              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case1_alert_storm">
+              <h4 data-i18n="sim_c1_title">Badai 25 Alert Beruntun &rarr; 2 Tiket GLPI</h4>
+              <p class="sim-compare" data-i18n="sim_c1_man">Manual: 25 notifikasi membombardir L1 &amp; memicu tiket kembar (~45 menit triase).</p>
+              <p class="sim-compare" data-i18n="sim_c1_auto">Otomasi: Kunci deduplikasi 10 menit mengompresi 25 alert menjadi 2 tiket lengkap dengan Runbook &amp; Owner.</p>
+              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case1_alert_storm" data-i18n="sim_c1_btn">
                 Jalankan Simulasi 1
               </button>
             </article>
 
             <article class="sim-card stagger-2">
               <div class="sim-top">
-                <span class="badge badge-danger">Case 2 &bull; Korelasi Silang</span>
-                <span class="sim-metric">Target: Deteksi &lt;1 mnt</span>
+                <span class="badge badge-danger" data-i18n="sim_c2_badge">Case 2 &bull; Korelasi Silang</span>
+                <span class="sim-metric" data-i18n="sim_c2_metric">Target: Deteksi &lt;1 mnt</span>
               </div>
-              <h4>NOC CPU 98% + SOC Brute-Force Sukses</h4>
-              <p class="sim-compare"><strong>Manual:</strong> NOC hendak me-restart server, bukti serangan RAM/login hilang.</p>
-              <p class="sim-compare"><strong>Otomasi:</strong> SNOC mengorelasikan kedua sinyal menjadi 1 tiket P1 Terkorelasi agar investigasi keamanan berjalan.</p>
-              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case2_snoc_correlation">
+              <h4 data-i18n="sim_c2_title">NOC CPU 98% + SOC Brute-Force Sukses</h4>
+              <p class="sim-compare" data-i18n="sim_c2_man">Manual: NOC hendak me-restart server, bukti serangan RAM/login hilang.</p>
+              <p class="sim-compare" data-i18n="sim_c2_auto">Otomasi: SNOC mengorelasikan kedua sinyal menjadi 1 tiket P1 Terkorelasi agar investigasi keamanan berjalan.</p>
+              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case2_snoc_correlation" data-i18n="sim_c2_btn">
                 Jalankan Simulasi 2
               </button>
             </article>
 
             <article class="sim-card stagger-3">
               <div class="sim-top">
-                <span class="badge badge-warn">Case 3 &bull; Anti-Outage</span>
-                <span class="sim-metric">Target: 0 Salah Blokir</span>
+                <span class="badge badge-warn" data-i18n="sim_c3_badge">Case 3 &bull; Anti-Outage</span>
+                <span class="sim-metric" data-i18n="sim_c3_metric">Target: 0 Salah Blokir</span>
               </div>
-              <h4>Guardrail Allowlist NAT &amp; Approval TTL</h4>
-              <p class="sim-compare"><strong>Manual:</strong> Skrip auto-block memblokir IP NAT kantor &rarr; 150 agen putus total.</p>
-              <p class="sim-compare"><strong>Otomasi:</strong> Blokir ke 103.10.20.1 (NAT) ditolak otomatis; IP penyerang masuk antrean persetujuan Supervisor.</p>
-              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case3_guardrail_safety">
+              <h4 data-i18n="sim_c3_title">Guardrail Allowlist NAT &amp; Approval TTL</h4>
+              <p class="sim-compare" data-i18n="sim_c3_man">Manual: Skrip auto-block memblokir IP NAT kantor &rarr; 150 agen putus total.</p>
+              <p class="sim-compare" data-i18n="sim_c3_auto">Otomasi: Blokir ke 103.10.20.1 (NAT) ditolak otomatis; IP penyerang masuk antrean persetujuan Supervisor.</p>
+              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case3_guardrail_safety" data-i18n="sim_c3_btn">
                 Jalankan Simulasi 3
               </button>
             </article>
 
             <article class="sim-card stagger-4">
               <div class="sim-top">
-                <span class="badge badge-success">Case 4 &bull; Audit &amp; Drift</span>
-                <span class="sim-metric">Target: 100% Terlacak</span>
+                <span class="badge badge-success" data-i18n="sim_c4_badge">Case 4 &bull; Audit &amp; Drift</span>
+                <span class="sim-metric" data-i18n="sim_c4_metric">Target: 100% Terlacak</span>
               </div>
-              <h4>Agen Mati, SSH Drift &amp; Draft Handover</h4>
-              <p class="sim-compare"><strong>Manual:</strong> Agen endpoint mati &amp; celah SSH baru ketahuan saat audit tahunan.</p>
-              <p class="sim-compare"><strong>Otomasi:</strong> Deteksi otomatis jadi tiket + draf serah terima shift 5-poin siap konfirmasi tertulis.</p>
-              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case4_ops_audit_drift">
+              <h4 data-i18n="sim_c4_title">Agen Mati, SSH Drift &amp; Draft Handover</h4>
+              <p class="sim-compare" data-i18n="sim_c4_man">Manual: Agen endpoint mati &amp; celah SSH baru ketahuan saat audit tahunan.</p>
+              <p class="sim-compare" data-i18n="sim_c4_auto">Otomasi: Deteksi otomatis jadi tiket + draf serah terima shift 5-poin siap konfirmasi tertulis.</p>
+              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case4_ops_audit_drift" data-i18n="sim_c4_btn">
                 Jalankan Simulasi 4
               </button>
             </article>
 
             <article class="sim-card stagger-5">
               <div class="sim-top">
-                <span class="badge badge-info">Case 5 &bull; Watchdog Otonom &amp; DLQ</span>
-                <span class="sim-metric">TTL Auto-Expire &bull; SLA &bull; DLQ</span>
+                <span class="badge badge-info" data-i18n="sim_c5_badge">Case 5 &bull; Watchdog Otonom &amp; DLQ</span>
+                <span class="sim-metric" data-i18n="sim_c5_metric">TTL Auto-Expire &bull; SLA &bull; DLQ</span>
               </div>
-              <h4>Watchdog 24/7: TTL Auto-Expire, SLA Breach &amp; DLQ</h4>
-              <p class="sim-compare"><strong>Manual:</strong> Blokir IP tertinggal permanen, tiket P2 diam-diam lewat SLA, alert gagal kirim hilang.</p>
-              <p class="sim-compare"><strong>Otomasi:</strong> Watchdog mencabut blokir TTL habis, mengirim kartu eskalasi ChatOps, dan menampung gagal sync ke DLQ Replay 1-Klik.</p>
-              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case5_dlq_and_sla_watchdog">
+              <h4 data-i18n="sim_c5_title">Watchdog 24/7: TTL Auto-Expire, SLA Breach &amp; DLQ</h4>
+              <p class="sim-compare" data-i18n="sim_c5_man">Manual: Blokir IP tertinggal permanen, tiket P2 diam-diam lewat SLA, alert gagal kirim hilang.</p>
+              <p class="sim-compare" data-i18n="sim_c5_auto">Otomasi: Watchdog mencabut blokir TTL habis, mengirim kartu eskalasi ChatOps, dan menampung gagal sync ke DLQ Replay 1-Klik.</p>
+              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case5_dlq_and_sla_watchdog" data-i18n="sim_c5_btn">
                 Jalankan Simulasi 5
               </button>
             </article>
 
             <article class="sim-card stagger-6">
               <div class="sim-top">
-                <span class="badge badge-success">Case 6 &bull; Playbook YAML &amp; Ledger</span>
-                <span class="sim-metric">Mute &bull; Threat Intel &bull; RCA Recall</span>
+                <span class="badge badge-success" data-i18n="sim_c6_badge">Case 6 &bull; Playbook YAML &amp; Ledger</span>
+                <span class="sim-metric" data-i18n="sim_c6_metric">Mute &bull; Threat Intel &bull; RCA Recall</span>
               </div>
-              <h4>YAML Playbook, Mute Window, Threat Intel &amp; RCA Ledger</h4>
-              <p class="sim-compare"><strong>Manual:</strong> Alert saat patching membangunkan L1; L2 cek reputasi IP &amp; histori RCA secara manual.</p>
-              <p class="sim-compare"><strong>Otomasi:</strong> Maintenance Window meredam alert patching; YAML Playbook memperkaya Threat Intel (96/100) + Diagnostik NOC + Recall Ledger.</p>
-              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case6_full_v3_workflows_mute_ledger">
+              <h4 data-i18n="sim_c6_title">YAML Playbook, Mute Window, Threat Intel &amp; RCA Ledger</h4>
+              <p class="sim-compare" data-i18n="sim_c6_man">Manual: Alert saat patching membangunkan L1; L2 cek reputasi IP &amp; histori RCA secara manual.</p>
+              <p class="sim-compare" data-i18n="sim_c6_auto">Otomasi: Maintenance Window meredam alert patching; YAML Playbook memperkaya Threat Intel (96/100) + Diagnostik NOC + Recall Ledger.</p>
+              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case6_full_v3_workflows_mute_ledger" data-i18n="sim_c6_btn">
                 Jalankan Simulasi 6
               </button>
             </article>
 
             <article class="sim-card sim-card-wide stagger-6">
               <div class="sim-top">
-                <span class="badge badge-danger">Case 7 (v4.0) &bull; Full-Stack, CVE Trivy &amp; CAPA</span>
-                <span class="sim-metric">Synthetic &bull; VM SLA &bull; K8s &bull; ISO 9001</span>
+                <span class="badge badge-danger" data-i18n="sim_c7_badge">Case 7 (v4.0) &bull; Full-Stack, CVE Trivy &amp; CAPA</span>
+                <span class="sim-metric" data-i18n="sim_c7_metric">Synthetic &bull; VM SLA &bull; K8s &bull; ISO 9001</span>
               </div>
-              <h4>Full-Stack Probe App/SSL + Critical CVE Trivy + Watchdog SLA + CAPA</h4>
-              <p class="sim-compare"><strong>Manual:</strong> Gangguan API/SSL, CVE container, &amp; tindakan CAPA dipantau terpisah di Excel tanpa SLA.</p>
-              <p class="sim-compare"><strong>Otomasi:</strong> Probe sintetis memicu tiket otomatis, Trivy Critical CVE membuka tiket SOC + SLA 3 hari, Watchdog mengeskalasi CVE lewat SLA, &amp; CAPA tercatat.</p>
-              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case7_v4_fullstack_vm_devsecops">
+              <h4 data-i18n="sim_c7_title">Full-Stack Probe App/SSL + Critical CVE Trivy + Watchdog SLA + CAPA</h4>
+              <p class="sim-compare" data-i18n="sim_c7_man">Manual: Gangguan API/SSL, CVE container, &amp; tindakan CAPA dipantau terpisah di Excel tanpa SLA.</p>
+              <p class="sim-compare" data-i18n="sim_c7_auto">Otomasi: Probe sintetis memicu tiket otomatis, Trivy Critical CVE membuka tiket SOC + SLA 3 hari, Watchdog mengeskalasi CVE lewat SLA, &amp; CAPA tercatat.</p>
+              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case7_v4_fullstack_vm_devsecops" data-i18n="sim_c7_btn">
                 Jalankan Simulasi 7 (v4.0)
               </button>
             </article>
 
             <article class="sim-card sim-card-wide stagger-6">
               <div class="sim-top">
-                <span class="badge badge-info">Case 8 (v5.0) &bull; Change Correlation, Shadow IT &amp; 1-Click PIR</span>
-                <span class="sim-metric">ITIL Change &bull; Async Queue &bull; PIR Report</span>
+                <span class="badge badge-info" data-i18n="sim_c8_badge">Case 8 (v5.0) &bull; Change Correlation, Shadow IT &amp; 1-Click PIR</span>
+                <span class="sim-metric" data-i18n="sim_c8_metric">ITIL Change &bull; Async Queue &bull; PIR Report</span>
               </div>
-              <h4>Deploy Change Correlation + Shadow IT Unmanaged + Async Queue + PIR</h4>
-              <p class="sim-compare"><strong>Manual:</strong> L2 bingung mencari perubahan terbaru saat outage, VM liar luput dari CMDB, &amp; laporan Post-Mortem diketik manual.</p>
-              <p class="sim-compare"><strong>Otomasi:</strong> Alert pasca-deploy langsung tertaut ke <code>CHG-xxxx</code>, host tak terdaftar masuk Shadow IT, antrean asinkron ter-drain, &amp; PIR siap unduh.</p>
-              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case8_v5_change_shadow_pir_queue">
+              <h4 data-i18n="sim_c8_title">Deploy Change Correlation + Shadow IT Unmanaged + Async Queue + PIR</h4>
+              <p class="sim-compare" data-i18n="sim_c8_man">Manual: L2 bingung mencari perubahan terbaru saat outage, VM liar luput dari CMDB, &amp; laporan Post-Mortem diketik manual.</p>
+              <p class="sim-compare" data-i18n="sim_c8_auto">Otomasi: Alert pasca-deploy langsung tertaut ke CHG-xxxx, host tak terdaftar masuk Shadow IT, antrean asinkron ter-drain, &amp; PIR siap unduh.</p>
+              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case8_v5_change_shadow_pir_queue" data-i18n="sim_c8_btn">
                 Jalankan Simulasi 8 (v5.0)
               </button>
             </article>
 
             <article class="sim-card sim-card-wide stagger-6">
               <div class="sim-top">
-                <span class="badge badge-success">Case 9 (v6.0) &bull; Universal Connectors, Cloud &amp; Network Collector</span>
-                <span class="sim-metric">AWS/CF &bull; PRTG JSONPath &bull; Syslog/SNMP</span>
+                <span class="badge badge-success" data-i18n="sim_c9_badge">Case 9 (v6.0) &bull; Universal Connectors, Cloud &amp; Network Collector</span>
+                <span class="sim-metric" data-i18n="sim_c9_metric">AWS/CF &bull; PRTG JSONPath &bull; Syslog/SNMP</span>
               </div>
-              <h4>Multi-Cloud (AWS/Cloudflare) + Dynamic JSONPath + Syslog/SNMP + WAF Guardrail</h4>
-              <p class="sim-compare"><strong>Manual:</strong> Konsol AWS GuardDuty, Cloudflare WAF, PRTG, &amp; switch/router LAN terpisah tanpa CMDB atau blokir lintas vendor.</p>
-              <p class="sim-compare"><strong>Otomasi:</strong> Cloud CMDB tersinkron otomatis, webhook PRTG dipetakan dinamis via JSONPath, Syslog link-down terkorelasi, &amp; Guardrail Cloudflare WAF siap disetujui.</p>
-              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case9_v6_universal_connectors_cloud_network">
+              <h4 data-i18n="sim_c9_title">Multi-Cloud (AWS/Cloudflare) + Dynamic JSONPath + Syslog/SNMP + WAF Guardrail</h4>
+              <p class="sim-compare" data-i18n="sim_c9_man">Manual: Konsol AWS GuardDuty, Cloudflare WAF, PRTG, &amp; switch/router LAN terpisah tanpa CMDB atau blokir lintas vendor.</p>
+              <p class="sim-compare" data-i18n="sim_c9_auto">Otomasi: Cloud CMDB tersinkron otomatis, webhook PRTG dipetakan dinamis via JSONPath, Syslog link-down terkorelasi, &amp; Guardrail Cloudflare WAF siap disetujui.</p>
+              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case9_v6_universal_connectors_cloud_network" data-i18n="sim_c9_btn">
                 Jalankan Simulasi 9 (v6.0)
               </button>
             </article>
@@ -415,8 +429,8 @@
 
           <div id="last-sim-result" class="sim-result-card hidden" aria-live="polite">
             <div class="sim-result-header">
-              <strong id="last-sim-title">Hasil Simulasi</strong>
-              <span class="badge badge-success">Terverifikasi Live</span>
+              <strong id="last-sim-title" data-i18n="last_sim_title">Hasil Simulasi</strong>
+              <span class="badge badge-success" data-i18n="last_sim_verified">Terverifikasi Live</span>
             </div>
             <p id="last-sim-before" class="sim-result-line"></p>
             <p id="last-sim-after" class="sim-result-line"></p>
@@ -424,54 +438,54 @@
 
           <div class="card">
             <div class="card-header">
-              <h3>Perbandingan Dampak Operasional (Before Manual vs After SNOC-Flow)</h3>
+              <h3 data-i18n="cmp_title">Perbandingan Dampak Operasional (Before Manual vs After SNOC-Flow)</h3>
             </div>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>Masalah Operasional BPO</th>
-                    <th>Sebelum (Manual NOC/SOC Silo)</th>
-                    <th>Sesudah (Otomasi SNOC-Flow)</th>
-                    <th>Bukti Audit &amp; KPI</th>
+                    <th data-i18n="cmp_h_prob">Masalah Operasional BPO</th>
+                    <th data-i18n="cmp_h_before">Sebelum (Manual NOC/SOC Silo)</th>
+                    <th data-i18n="cmp_h_after">Sesudah (Otomasi SNOC-Flow)</th>
+                    <th data-i18n="cmp_h_kpi">Bukti Audit &amp; KPI</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
-                    <td>Badai Alert &amp; Tiket Kembar</td>
-                    <td>L1 menyalin alert manual; 25 alert = 25 tiket duplikat.</td>
-                    <td>Hashing deduplikasi 10 menit + pengayaan CMDB &amp; Runbook otomatis.</td>
-                    <td class="tabular">Noise L1 turun &gt;80–90%</td>
+                    <td data-i18n="cmp_r1_1">Badai Alert &amp; Tiket Kembar</td>
+                    <td data-i18n="cmp_r1_2">L1 menyalin alert manual; 25 alert = 25 tiket duplikat.</td>
+                    <td data-i18n="cmp_r1_3">Hashing deduplikasi 10 menit + pengayaan CMDB &amp; Runbook otomatis.</td>
+                    <td class="tabular" data-i18n="cmp_r1_4">Noise L1 turun &gt;80–90%</td>
                   </tr>
                   <tr>
-                    <td>Insiden Silo NOC vs SOC</td>
-                    <td>Server CPU tinggi di-restart NOC sebelum SOC cek login ilegal.</td>
-                    <td>Korelasi lintas sumber 15 menit otomatis eskalasi P1 SNOC.</td>
-                    <td class="tabular">MTTD/MTTR korelasi &lt;5 mnt</td>
+                    <td data-i18n="cmp_r2_1">Insiden Silo NOC vs SOC</td>
+                    <td data-i18n="cmp_r2_2">Server CPU tinggi di-restart NOC sebelum SOC cek login ilegal.</td>
+                    <td data-i18n="cmp_r2_3">Korelasi lintas sumber 15 menit otomatis eskalasi P1 SNOC.</td>
+                    <td class="tabular" data-i18n="cmp_r2_4">MTTD/MTTR korelasi &lt;5 mnt</td>
                   </tr>
                   <tr>
-                    <td>Risiko Otomasi Salah Blokir</td>
-                    <td>Auto-block tanpa allowlist memutus IP NAT/VPN seluruh site.</td>
-                    <td>Allowlist + Approval Gate + TTL + Audit Log + Rollback 1-klik.</td>
-                    <td class="tabular">0 Outage akibat salah blokir</td>
+                    <td data-i18n="cmp_r3_1">Risiko Otomasi Salah Blokir</td>
+                    <td data-i18n="cmp_r3_2">Auto-block tanpa allowlist memutus IP NAT/VPN seluruh site.</td>
+                    <td data-i18n="cmp_r3_3">Allowlist + Approval Gate + TTL + Audit Log + Rollback 1-klik.</td>
+                    <td class="tabular" data-i18n="cmp_r3_4">0 Outage akibat salah blokir</td>
                   </tr>
                   <tr>
-                    <td>Audit ISO 27001 &amp; Handover</td>
-                    <td>Handover lisan; agen mati &amp; drift baru ketahuan saat audit.</td>
-                    <td>Deteksi heartbeat + cek drift + handover konfirmasi tertulis + ekspor bukti.</td>
-                    <td class="tabular">Bukti siap audit 24/7</td>
+                    <td data-i18n="cmp_r4_1">Audit ISO 27001 &amp; Handover</td>
+                    <td data-i18n="cmp_r4_2">Handover lisan; agen mati &amp; drift baru ketahuan saat audit.</td>
+                    <td data-i18n="cmp_r4_3">Deteksi heartbeat + cek drift + handover konfirmasi tertulis + ekspor bukti.</td>
+                    <td class="tabular" data-i18n="cmp_r4_4">Bukti siap audit 24/7</td>
                   </tr>
                   <tr>
-                    <td>TTL Blokir, SLA &amp; Gangguan GLPI</td>
-                    <td>Blokir tertinggal permanen, SLA lewat diam-diam, alert gagal hilang.</td>
-                    <td>Watchdog auto-expire TTL, eskalasi ChatOps otomatis &amp; antrean DLQ replay.</td>
-                    <td class="tabular">0 alert hilang &bull; SLA terjaga</td>
+                    <td data-i18n="cmp_r5_1">TTL Blokir, SLA &amp; Gangguan GLPI</td>
+                    <td data-i18n="cmp_r5_2">Blokir tertinggal permanen, SLA lewat diam-diam, alert gagal hilang.</td>
+                    <td data-i18n="cmp_r5_3">Watchdog auto-expire TTL, eskalasi ChatOps otomatis &amp; antrean DLQ replay.</td>
+                    <td class="tabular" data-i18n="cmp_r5_4">0 alert hilang &bull; SLA terjaga</td>
                   </tr>
                   <tr>
-                    <td>Patching Noise, Reputasi IP &amp; Memori Tim</td>
-                    <td>Alert patching mengganggu L1; cek IP &amp; histori RCA dilakukan manual berulang.</td>
-                    <td>Maintenance Mute Window, YAML Playbook (Threat Intel + NOC Diag) &amp; RCA Hash Ledger.</td>
-                    <td class="tabular">Triase L2 lebih cepat &amp; terstandar</td>
+                    <td data-i18n="cmp_r6_1">Patching Noise, Reputasi IP &amp; Memori Tim</td>
+                    <td data-i18n="cmp_r6_2">Alert patching mengganggu L1; cek IP &amp; histori RCA dilakukan manual berulang.</td>
+                    <td data-i18n="cmp_r6_3">Maintenance Mute Window, YAML Playbook (Threat Intel + NOC Diag) &amp; RCA Hash Ledger.</td>
+                    <td class="tabular" data-i18n="cmp_r6_4">Triase L2 lebih cepat &amp; terstandar</td>
                   </tr>
                 </tbody>
               </table>
@@ -489,13 +503,14 @@
                   id="ticket-search"
                   type="search"
                   class="text-input"
+                  data-i18n-placeholder="tkt_search_ph"
                   placeholder="Cari kode tiket, host, judul, VLAN... (Ctrl+K)"
                 >
               </div>
               <div class="filter-group">
                 <label for="ticket-severity-filter" class="sr-only">Filter Severity</label>
                 <select id="ticket-severity-filter" class="select-input">
-                  <option value="ALL">Semua Severity</option>
+                  <option value="ALL" data-i18n="tkt_filter_sev_all">Semua Severity</option>
                   <option value="P1">P1 Critical</option>
                   <option value="P2">P2 High</option>
                   <option value="P3">P3 Medium</option>
@@ -503,7 +518,7 @@
                 </select>
                 <label for="ticket-category-filter" class="sr-only">Filter Kategori</label>
                 <select id="ticket-category-filter" class="select-input">
-                  <option value="ALL">Semua Domain</option>
+                  <option value="ALL" data-i18n="tkt_filter_cat_all">Semua Domain</option>
                   <option value="SNOC_CORRELATED">SNOC Correlated</option>
                   <option value="NOC">NOC</option>
                   <option value="SOC">SOC</option>
@@ -518,9 +533,9 @@
             </div>
 
             <div id="tickets-empty" class="empty-state hidden">
-              <h4>Tidak ada tiket yang cocok dengan filter</h4>
-              <p>Coba ubah filter pencarian atau jalankan Simulasi 1/2 dari halaman Overview.</p>
-              <button id="clear-ticket-filter-btn" type="button" class="btn btn-secondary btn-sm">
+              <h4 data-i18n="tkt_empty_title">Tidak ada tiket yang cocok dengan filter</h4>
+              <p data-i18n="tkt_empty_desc">Coba ubah filter pencarian atau jalankan Simulasi 1/2 dari halaman Overview.</p>
+              <button id="clear-ticket-filter-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="tkt_empty_btn">
                 Reset Filter Tiket
               </button>
             </div>
@@ -529,14 +544,14 @@
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>Kode</th>
-                    <th>Domain</th>
-                    <th>Severity</th>
-                    <th>Host &amp; VLAN</th>
-                    <th>Judul Insiden &amp; Runbook</th>
-                    <th>Event</th>
-                    <th>Status</th>
-                    <th>Aksi</th>
+                    <th data-i18n="tkt_h_code">Kode</th>
+                    <th data-i18n="tkt_h_domain">Domain</th>
+                    <th data-i18n="tkt_h_sev">Severity</th>
+                    <th data-i18n="tkt_h_host">Host &amp; VLAN</th>
+                    <th data-i18n="tkt_h_title">Judul Insiden &amp; Runbook</th>
+                    <th data-i18n="tkt_h_event">Event</th>
+                    <th data-i18n="tkt_h_status">Status</th>
+                    <th data-i18n="tkt_h_action">Aksi</th>
                   </tr>
                 </thead>
                 <tbody id="tickets-tbody"></tbody>
@@ -546,20 +561,20 @@
 
           <div id="custom-playground-card" class="card hidden">
             <div class="card-header">
-              <h3>Custom Telemetry Playground (Uji Korelasi &amp; Dedup Langsung)</h3>
-              <p class="section-desc">Kirim sinyal NOC atau SOC kustom pada host mana saja saat demo live di hadapan Manager/GM.</p>
+              <h3 data-i18n="ca_title">Custom Telemetry Playground (Uji Korelasi &amp; Dedup Langsung)</h3>
+              <p class="section-desc" data-i18n="ca_desc">Kirim sinyal NOC atau SOC kustom pada host mana saja saat demo live di hadapan Manager/GM.</p>
             </div>
             <form id="custom-alert-form" class="stack-sm">
               <div class="form-row-3">
                 <div class="form-group">
-                  <label for="ca-source-type">Domain</label>
+                  <label for="ca-source-type" data-i18n="ca_domain">Domain</label>
                   <select id="ca-source-type" class="select-input">
                     <option value="NOC">NOC (Infra/Performa)</option>
                     <option value="SOC">SOC (Keamanan)</option>
                   </select>
                 </div>
                 <div class="form-group">
-                  <label for="ca-tool">Source Tool</label>
+                  <label for="ca-tool" data-i18n="ca_tool">Source Tool</label>
                   <select id="ca-tool" class="select-input">
                     <option value="Zabbix">Zabbix</option>
                     <option value="Wazuh">Wazuh</option>
@@ -568,7 +583,7 @@
                   </select>
                 </div>
                 <div class="form-group">
-                  <label for="ca-site">Site</label>
+                  <label for="ca-site" data-i18n="ca_site">Site</label>
                   <select id="ca-site" class="select-input">
                     <option value="SEMARANG">SEMARANG</option>
                     <option value="HQ_JAKARTA">HQ_JAKARTA</option>
@@ -577,29 +592,29 @@
               </div>
               <div class="form-row-3">
                 <div class="form-group">
-                  <label for="ca-host">Target Host</label>
+                  <label for="ca-host" data-i18n="ca_host">Target Host</label>
                   <input id="ca-host" class="text-input" required value="db-cx-smg-02">
                 </div>
                 <div class="form-group">
-                  <label for="ca-rule">Rule ID</label>
+                  <label for="ca-rule" data-i18n="ca_rule">Rule ID</label>
                   <input id="ca-rule" class="text-input" required value="WAZUH-100105">
                 </div>
                 <div class="form-group">
-                  <label for="ca-level">Rule Level (1-15)</label>
+                  <label for="ca-level" data-i18n="ca_level">Rule Level (1-15)</label>
                   <input id="ca-level" type="number" min="1" max="15" value="12" class="text-input">
                 </div>
               </div>
               <div class="form-row-2">
                 <div class="form-group">
-                  <label for="ca-title">Judul Alert</label>
+                  <label for="ca-title" data-i18n="ca_alert_title">Judul Alert</label>
                   <input id="ca-title" class="text-input" required value="Koneksi Egress Tidak Wajar + Lonjakan Query DB">
                 </div>
                 <div class="form-group">
-                  <label for="ca-summary">Ringkasan Log</label>
+                  <label for="ca-summary" data-i18n="ca_summary">Ringkasan Log</label>
                   <input id="ca-summary" class="text-input" required value="Simulasi payload langsung saat interview user.">
                 </div>
               </div>
-              <button type="submit" class="btn btn-primary btn-sm">Kirim Alert ke Engine SNOC</button>
+              <button type="submit" class="btn btn-primary btn-sm" data-i18n="ca_submit">Kirim Alert ke Engine SNOC</button>
             </form>
           </div>
         </section>
@@ -607,31 +622,30 @@
         <!-- TAB 3: GUARDRAIL APPROVAL QUEUE -->
         <section id="tab-guardrails" class="tab-panel hidden">
           <div class="inline-alert inline-alert-info">
-            <div>
-              <strong>Batas Keselamatan Produksi (Human-in-the-Loop Guardrail):</strong>
-              Semua blokir IP FortiGate / isolasi EDR / nonaktif akun AD otomatis memeriksa <em>Allowlist</em>, dibatasi jumlah aksi/jam, memiliki TTL otomatis berakhir, dan hanya bisa dieksekusi atau di-<em>rollback</em> oleh <strong>Supervisor</strong> atau <strong>Manager</strong>.
+            <div data-i18n="gr_notice">
+              Batas Keselamatan Produksi (Human-in-the-Loop Guardrail): Semua blokir IP FortiGate/MikroTik/WAF, isolasi EDR/Cloud, atau nonaktif akun AD otomatis memeriksa Allowlist, dibatasi jumlah aksi/jam, memiliki TTL otomatis berakhir, dan hanya bisa dieksekusi atau di-rollback oleh Supervisor atau Manager.
             </div>
           </div>
 
           <div class="two-col-grid">
             <div class="card">
               <div class="card-header">
-                <h3>Antrean Persetujuan &amp; Riwayat Guardrail</h3>
+                <h3 data-i18n="gr_queue_title">Antrean Persetujuan &amp; Riwayat Guardrail</h3>
               </div>
               <div id="guardrails-empty" class="empty-state hidden">
-                <h4>Belum ada permintaan aksi berisiko</h4>
-                <p>Jalankan Simulasi 3 di Overview atau buka detail tiket untuk mengusulkan blokir/isolasi aman.</p>
+                <h4 data-i18n="gr_empty_title">Belum ada permintaan aksi berisiko</h4>
+                <p data-i18n="gr_empty_desc">Jalankan Simulasi 3 di Overview atau buka detail tiket untuk mengusulkan blokir/isolasi aman.</p>
               </div>
               <div id="guardrails-table-wrap" class="table-wrap">
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th>Aksi &amp; Target</th>
-                      <th>Site</th>
-                      <th>TTL</th>
-                      <th>Status</th>
-                      <th>Pengaju &amp; Keputusan</th>
-                      <th>Kontrol Supervisor</th>
+                      <th data-i18n="gr_h_action">Aksi &amp; Target</th>
+                      <th data-i18n="gr_h_site">Site</th>
+                      <th data-i18n="gr_h_ttl">TTL</th>
+                      <th data-i18n="gr_h_status">Status</th>
+                      <th data-i18n="gr_h_actor">Pengaju &amp; Keputusan</th>
+                      <th data-i18n="gr_h_ctrl">Kontrol Supervisor</th>
                     </tr>
                   </thead>
                   <tbody id="guardrails-tbody"></tbody>
@@ -641,16 +655,16 @@
 
             <div class="card">
               <div class="card-header">
-                <h3>Protected Allowlist (Anti-Salah Blokir)</h3>
+                <h3 data-i18n="al_title">Protected Allowlist (Anti-Salah Blokir)</h3>
               </div>
               <div class="table-wrap">
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th>Tipe</th>
-                      <th>Nilai Terlindungi</th>
-                      <th>Fungsi Kritis</th>
-                      <th>Aksi</th>
+                      <th data-i18n="al_h_type">Tipe</th>
+                      <th data-i18n="al_h_val">Nilai Terlindungi</th>
+                      <th data-i18n="al_h_func">Fungsi Kritis</th>
+                      <th data-i18n="al_h_action">Aksi</th>
                     </tr>
                   </thead>
                   <tbody id="allowlist-tbody"></tbody>
@@ -658,11 +672,11 @@
               </div>
 
               <div id="manager-allowlist-box" class="card card-inset hidden">
-                <h4>Tambah Entri Allowlist (Khusus IT Manager)</h4>
+                <h4 data-i18n="al_add_title">Tambah Entri Allowlist (Khusus IT Manager)</h4>
                 <form id="allowlist-form" class="stack-sm">
                   <div class="form-row-2">
                     <div class="form-group">
-                      <label for="al-type">Tipe</label>
+                      <label for="al-type" data-i18n="al_lbl_type">Tipe</label>
                       <select id="al-type" class="select-input">
                         <option value="IP">IP</option>
                         <option value="HOST">HOST</option>
@@ -670,15 +684,15 @@
                       </select>
                     </div>
                     <div class="form-group">
-                      <label for="al-value">Nilai (IP / Hostname / Akun)</label>
-                      <input id="al-value" class="text-input" required placeholder="Mis. 10.50.0.10">
+                      <label for="al-value" data-i18n="al_lbl_val">Nilai (IP / Hostname / Akun)</label>
+                      <input id="al-value" class="text-input" required data-i18n-placeholder="al_val_ph" placeholder="Mis. 10.50.0.10">
                     </div>
                   </div>
                   <div class="form-group">
-                    <label for="al-desc">Deskripsi Kritis</label>
-                    <input id="al-desc" class="text-input" required placeholder="Mis. SIP Trunk SBC Gateway Semarang">
+                    <label for="al-desc" data-i18n="al_lbl_desc">Deskripsi Kritis</label>
+                    <input id="al-desc" class="text-input" required data-i18n-placeholder="al_desc_ph" placeholder="Mis. SIP Trunk SBC Gateway Semarang">
                   </div>
-                  <button type="submit" class="btn btn-primary btn-sm">Simpan ke Allowlist</button>
+                  <button type="submit" class="btn btn-primary btn-sm" data-i18n="al_submit">Simpan ke Allowlist</button>
                 </form>
               </div>
             </div>
@@ -689,19 +703,19 @@
         <section id="tab-ops" class="tab-panel hidden">
           <div class="card">
             <div class="card-header">
-              <h3>Inventaris Aset CMDB, Kesehatan Agen &amp; Hardening Drift</h3>
+              <h3 data-i18n="ops_cmdb_title">Inventaris Aset CMDB, Kesehatan Agen &amp; Hardening Drift</h3>
             </div>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>Hostname</th>
-                    <th>IP &amp; Site</th>
-                    <th>Segmen VLAN</th>
-                    <th>Owner</th>
-                    <th>Agen Wazuh/EDR</th>
-                    <th>Hardening Drift</th>
-                    <th>Restore Test</th>
+                    <th data-i18n="ops_h_host">Hostname</th>
+                    <th data-i18n="ops_h_ip">IP &amp; Site</th>
+                    <th data-i18n="ops_h_vlan">Segmen VLAN</th>
+                    <th data-i18n="ops_h_owner">Owner</th>
+                    <th data-i18n="ops_h_agent">Agen Wazuh/EDR</th>
+                    <th data-i18n="ops_h_drift">Hardening Drift</th>
+                    <th data-i18n="ops_h_restore">Restore Test</th>
                   </tr>
                 </thead>
                 <tbody id="assets-tbody"></tbody>
@@ -712,19 +726,19 @@
           <div class="two-col-grid">
             <div class="card">
               <div class="card-header">
-                <h3>Buat Log Serah Terima Shift (5 Elemen Wajib)</h3>
+                <h3 data-i18n="ho_title">Buat Log Serah Terima Shift (5 Elemen Wajib)</h3>
               </div>
               <form id="handover-form" class="stack-sm">
                 <div class="form-row-3">
                   <div class="form-group">
-                    <label for="ho-site">Site</label>
+                    <label for="ho-site" data-i18n="ho_lbl_site">Site</label>
                     <select id="ho-site" name="site_code" class="select-input">
                       <option value="SEMARANG">SEMARANG</option>
                       <option value="HQ_JAKARTA">HQ_JAKARTA</option>
                     </select>
                   </div>
                   <div class="form-group">
-                    <label for="ho-from">Dari Shift</label>
+                    <label for="ho-from" data-i18n="ho_lbl_from">Dari Shift</label>
                     <select id="ho-from" name="shift_from" class="select-input">
                       <option value="PAGI">PAGI</option>
                       <option value="SIANG" selected>SIANG</option>
@@ -732,7 +746,7 @@
                     </select>
                   </div>
                   <div class="form-group">
-                    <label for="ho-to">Ke Shift</label>
+                    <label for="ho-to" data-i18n="ho_lbl_to">Ke Shift</label>
                     <select id="ho-to" name="shift_to" class="select-input">
                       <option value="SIANG">SIANG</option>
                       <option value="MALAM" selected>MALAM</option>
@@ -741,28 +755,28 @@
                   </div>
                 </div>
                 <div class="form-group">
-                  <label for="ho-incidents">1. Insiden Aktif &amp; PIC</label>
-                  <input id="ho-incidents" name="active_incidents_summary" class="text-input" required placeholder="Contoh: INC-2026-0003 dalam investigasi L2">
+                  <label for="ho-incidents" data-i18n="ho_lbl_inc">1. Insiden Aktif &amp; PIC</label>
+                  <input id="ho-incidents" name="active_incidents_summary" class="text-input" required data-i18n-placeholder="ho_inc_ph" placeholder="Contoh: INC-2026-0003 dalam investigasi L2">
                 </div>
                 <div class="form-group">
-                  <label for="ho-sla">2. Antrean Tiket Dekat SLA</label>
-                  <input id="ho-sla" name="sla_risk_summary" class="text-input" required placeholder="Contoh: 1 tiket P2 mendekati batas 30 menit">
+                  <label for="ho-sla" data-i18n="ho_lbl_sla">2. Antrean Tiket Dekat SLA</label>
+                  <input id="ho-sla" name="sla_risk_summary" class="text-input" required data-i18n-placeholder="ho_sla_ph" placeholder="Contoh: 1 tiket P2 mendekati batas 30 menit">
                 </div>
                 <div class="form-group">
-                  <label for="ho-changes">3. Jadwal Maintenance / Change + Rollback</label>
-                  <input id="ho-changes" name="scheduled_changes" class="text-input" required placeholder="Contoh: Ansible patching pukul 23:00 WIB (CAB approved)">
+                  <label for="ho-changes" data-i18n="ho_lbl_chg">3. Jadwal Maintenance / Change + Rollback</label>
+                  <input id="ho-changes" name="scheduled_changes" class="text-input" required data-i18n-placeholder="ho_chg_ph" placeholder="Contoh: Ansible patching pukul 23:00 WIB (CAB approved)">
                 </div>
                 <div class="form-group">
-                  <label for="ho-watch">4. Host / Link Pengawasan Khusus</label>
-                  <input id="ho-watch" name="watchlist_hosts" class="text-input" required placeholder="Contoh: gw-smg-clientA, vdi-agent-042">
+                  <label for="ho-watch" data-i18n="ho_lbl_watch">4. Host / Link Pengawasan Khusus</label>
+                  <input id="ho-watch" name="watchlist_hosts" class="text-input" required data-i18n-placeholder="ho_watch_ph" placeholder="Contoh: gw-smg-clientA, vdi-agent-042">
                 </div>
-                <button type="submit" class="btn btn-primary btn-sm">Simpan Handover Shift</button>
+                <button type="submit" class="btn btn-primary btn-sm" data-i18n="ho_submit">Simpan Handover Shift</button>
               </form>
             </div>
 
             <div class="card">
               <div class="card-header">
-                <h3>Riwayat Serah Terima &amp; Konfirmasi Tertulis</h3>
+                <h3 data-i18n="ho_hist_title">Riwayat Serah Terima &amp; Konfirmasi Tertulis</h3>
               </div>
               <div id="handovers-list" class="handover-stack"></div>
             </div>
@@ -771,38 +785,38 @@
           <div class="two-col-grid">
             <div class="card">
               <div class="card-header">
-                <h3>Buat Maintenance / Alert Mute Window</h3>
-                <p class="section-desc">Redam sementara alert non-insiden saat patching atau perubahan terjadwal agar L1 tidak kebanjiran noise.</p>
+                <h3 data-i18n="mw_title">Buat Maintenance / Alert Mute Window</h3>
+                <p class="section-desc" data-i18n="mw_desc">Redam sementara alert non-insiden saat patching atau perubahan terjadwal agar L1 tidak kebanjiran noise.</p>
               </div>
               <form id="maintenance-form" class="stack-sm">
                 <div class="form-row-3">
                   <div class="form-group">
-                    <label for="mw-site">Site</label>
+                    <label for="mw-site" data-i18n="mw_lbl_site">Site</label>
                     <select id="mw-site" class="select-input">
                       <option value="SEMARANG">SEMARANG</option>
                       <option value="HQ_JAKARTA">HQ_JAKARTA</option>
                     </select>
                   </div>
                   <div class="form-group">
-                    <label for="mw-scope">Target Scope (Host / VLAN / *)</label>
-                    <input id="mw-scope" class="text-input" required placeholder="db-cx-smg-02 atau *">
+                    <label for="mw-scope" data-i18n="mw_lbl_scope">Target Scope (Host / VLAN / *)</label>
+                    <input id="mw-scope" class="text-input" required data-i18n-placeholder="mw_scope_ph" placeholder="db-cx-smg-02 atau *">
                   </div>
                   <div class="form-group">
-                    <label for="mw-duration">Durasi (Menit)</label>
+                    <label for="mw-duration" data-i18n="mw_lbl_dur">Durasi (Menit)</label>
                     <input id="mw-duration" type="number" min="5" max="1440" value="60" class="text-input">
                   </div>
                 </div>
                 <div class="form-group">
-                  <label for="mw-reason">Alasan / Nomor Tiket CAB</label>
-                  <input id="mw-reason" class="text-input" required placeholder="Mis. Maintenance window patching bulanan CAB #CHG-2026-11">
+                  <label for="mw-reason" data-i18n="mw_lbl_reason">Alasan / Nomor Tiket CAB</label>
+                  <input id="mw-reason" class="text-input" required data-i18n-placeholder="mw_reason_ph" placeholder="Mis. Maintenance window patching bulanan CAB #CHG-2026-11">
                 </div>
-                <button type="submit" class="btn btn-primary btn-sm">Aktifkan Mute Window</button>
+                <button type="submit" class="btn btn-primary btn-sm" data-i18n="mw_submit">Aktifkan Mute Window</button>
               </form>
             </div>
 
             <div class="card">
               <div class="card-header">
-                <h3>Daftar Maintenance Window</h3>
+                <h3 data-i18n="mw_list_title">Daftar Maintenance Window</h3>
               </div>
               <div id="maintenance-list" class="handover-stack"></div>
             </div>
@@ -814,32 +828,32 @@
           <div class="card">
             <div class="card-header card-header-split">
               <div>
-                <h3>Laporan Bukti Audit Operasional (ISO/IEC 27001 &amp; SNOC)</h3>
-                <p class="section-desc">Ringkasan otomatis siap tunjuk untuk audit internal, klien BPO, maupun tinjauan bulanan Manager &amp; GM.</p>
+                <h3 data-i18n="comp_rep_title">Laporan Bukti Audit Operasional (ISO/IEC 27001 &amp; SNOC)</h3>
+                <p class="section-desc" data-i18n="comp_rep_desc">Ringkasan otomatis siap tunjuk untuk audit internal, klien BPO, maupun tinjauan bulanan Manager &amp; GM.</p>
               </div>
-              <button id="download-report-btn" type="button" class="btn btn-primary btn-sm">
+              <button id="download-report-btn" type="button" class="btn btn-primary btn-sm" data-i18n="comp_dl_btn">
                 Unduh Laporan (.md)
               </button>
             </div>
-            <pre id="compliance-markdown-preview" class="code-preview">Memuat ringkasan kepatuhan...</pre>
+            <pre id="compliance-markdown-preview" class="code-preview" data-i18n="comp_loading">Memuat ringkasan kepatuhan...</pre>
           </div>
 
           <div class="two-col-grid">
             <div class="card">
               <div class="card-header">
-                <h3>Dead-Letter Queue (DLQ) &amp; Replay 1-Klik</h3>
-                <p class="section-desc">Menampung pengiriman API GLPI/ChatOps/FortiGate yang gagal saat layanan eksternal terganggu.</p>
+                <h3 data-i18n="dlq_title">Dead-Letter Queue (DLQ) &amp; Replay 1-Klik</h3>
+                <p class="section-desc" data-i18n="dlq_desc">Menampung pengiriman API GLPI/ChatOps/FortiGate yang gagal saat layanan eksternal terganggu.</p>
               </div>
               <div id="dlq-empty" class="empty-state hidden">
-                <h4>Antrean DLQ Bersih (0 Tertunda)</h4>
-                <p>Jalankan Simulasi 5 untuk menguji pemulihan pesan gagal.</p>
+                <h4 data-i18n="dlq_empty_title">Antrean DLQ Bersih (0 Tertunda)</h4>
+                <p data-i18n="dlq_empty_desc">Jalankan Simulasi 5 untuk menguji pemulihan pesan gagal.</p>
               </div>
               <div id="dlq-list" class="handover-stack"></div>
             </div>
 
             <div class="card">
               <div class="card-header">
-                <h3>Feed Notifikasi ChatOps (P1, SLA Breach &amp; Allowlist)</h3>
+                <h3 data-i18n="notif_title">Feed Notifikasi ChatOps (P1, SLA Breach &amp; Allowlist)</h3>
               </div>
               <div id="notif-list" class="handover-stack"></div>
             </div>
@@ -848,10 +862,10 @@
           <div class="card">
             <div class="card-header card-header-split">
               <div>
-                <h3>Immutable Audit Trail (Jejak Aksi Auth, Tiket, Guardrail &amp; Shift)</h3>
-                <p class="section-desc">Setiap log ditautkan rantai hash SHA-256 &amp; diproteksi trigger append-only.</p>
+                <h3 data-i18n="aud_title">Immutable Audit Trail (Jejak Aksi Auth, Tiket, Guardrail &amp; Shift)</h3>
+                <p class="section-desc" data-i18n="aud_desc">Setiap log ditautkan rantai hash SHA-256 &amp; diproteksi trigger append-only.</p>
               </div>
-              <button id="verify-audit-btn" type="button" class="btn btn-primary btn-sm hidden">
+              <button id="verify-audit-btn" type="button" class="btn btn-primary btn-sm hidden" data-i18n="aud_verify_btn">
                 Verifikasi Hash Audit
               </button>
             </div>
@@ -860,12 +874,12 @@
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>Waktu</th>
-                    <th>Aktor &amp; Role</th>
-                    <th>Site</th>
-                    <th>Aksi</th>
-                    <th>Resource</th>
-                    <th>Hasil</th>
+                    <th data-i18n="aud_h_time">Waktu</th>
+                    <th data-i18n="aud_h_actor">Aktor &amp; Role</th>
+                    <th data-i18n="aud_h_site">Site</th>
+                    <th data-i18n="aud_h_action">Aksi</th>
+                    <th data-i18n="aud_h_res">Resource</th>
+                    <th data-i18n="aud_h_out">Hasil</th>
                   </tr>
                 </thead>
                 <tbody id="audit-tbody"></tbody>
@@ -878,17 +892,17 @@
         <section id="tab-playbooks" class="tab-panel hidden">
           <div class="card">
             <div class="card-header">
-              <h3>Declarative YAML Playbooks (Inspirasi Keep AIOps &amp; StackStorm)</h3>
-              <p class="section-desc">Aturan otomasi NOC + SOC tersimpan di <code>workflows/snoc_playbooks.yml</code> sebagai sumber kebenaran siap audit Git.</p>
+              <h3 data-i18n="pb_title">Declarative YAML Playbooks (Inspirasi Keep AIOps &amp; StackStorm)</h3>
+              <p class="section-desc" data-i18n="pb_desc">Aturan otomasi NOC + SOC tersimpan di workflows/snoc_playbooks.yml sebagai sumber kebenaran siap audit Git.</p>
             </div>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>ID Playbook</th>
-                    <th>Trigger (Domain / Rule / Min Level)</th>
-                    <th>Steps Otomasi</th>
-                    <th>Guarded Action</th>
+                    <th data-i18n="pb_h_id">ID Playbook</th>
+                    <th data-i18n="pb_h_trig">Trigger (Domain / Rule / Min Level)</th>
+                    <th data-i18n="pb_h_steps">Steps Otomasi</th>
+                    <th data-i18n="pb_h_guard">Guarded Action</th>
                   </tr>
                 </thead>
                 <tbody id="workflows-tbody"></tbody>
@@ -900,10 +914,10 @@
             <div class="card">
               <div class="card-header card-header-split">
                 <div>
-                  <h3>Append-Only RCA &amp; Decision Ledger</h3>
-                  <p class="section-desc">Catatan keputusan 5 Whys berantai hash SHA-256; otomatis dipanggil kembali saat insiden serupa terulang.</p>
+                  <h3 data-i18n="pb_ledger_title">Append-Only RCA &amp; Decision Ledger</h3>
+                  <p class="section-desc">SHA-256</p>
                 </div>
-                <button id="verify-ledger-btn" type="button" class="btn btn-primary btn-sm">
+                <button id="verify-ledger-btn" type="button" class="btn btn-primary btn-sm" data-i18n="pb_ledger_verify">
                   Verifikasi Hash Chain
                 </button>
               </div>
@@ -913,9 +927,9 @@
 
             <div class="card">
               <div class="card-header">
-                <h3>Sumber Konfigurasi YAML (Read-Only)</h3>
+                <h3 data-i18n="pb_yaml_title">Sumber Konfigurasi YAML (Read-Only)</h3>
               </div>
-              <pre id="yaml-raw-preview" class="code-preview">Memuat playbook YAML...</pre>
+              <pre id="yaml-raw-preview" class="code-preview" data-i18n="pb_yaml_loading">Memuat playbook YAML...</pre>
             </div>
           </div>
         </section>
@@ -925,10 +939,10 @@
           <div class="card">
             <div class="card-header card-header-split">
               <div>
-                <h3>Full-Stack Synthetic Monitoring (Aplikasi, API, DB TCP, SSL Cert &amp; Kubernetes)</h3>
-                <p class="section-desc">Pemantauan aktif seluruh lapisan: saat target DOWN atau sertifikat TLS &lt; 14 hari, SNOC Engine otomatis membuka tiket ber-runbook.</p>
+                <h3 data-i18n="fs_mon_title">Full-Stack Synthetic Monitoring (Aplikasi, API, DB TCP, SSL Cert &amp; Kubernetes)</h3>
+                <p class="section-desc" data-i18n="fs_mon_desc">Pemantauan aktif seluruh lapisan: saat target DOWN atau sertifikat TLS &lt; 14 hari, SNOC Engine otomatis membuka tiket ber-runbook.</p>
               </div>
-              <button id="run-probes-btn" type="button" class="btn btn-primary btn-sm hidden">
+              <button id="run-probes-btn" type="button" class="btn btn-primary btn-sm hidden" data-i18n="fs_run_probes">
                 Jalankan Probe Sekarang
               </button>
             </div>
@@ -936,20 +950,20 @@
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>Monitor &amp; Site</th>
-                    <th>Tipe</th>
-                    <th>Endpoint / Host</th>
-                    <th>Status</th>
-                    <th>Latensi / SSL</th>
+                    <th data-i18n="fs_h_name">Monitor &amp; Site</th>
+                    <th data-i18n="fs_h_type">Tipe</th>
+                    <th data-i18n="fs_h_ep">Endpoint / Host</th>
+                    <th data-i18n="fs_h_status">Status</th>
+                    <th data-i18n="fs_h_lat">Latensi / SSL</th>
                   </tr>
                 </thead>
                 <tbody id="monitors-tbody"></tbody>
               </table>
             </div>
             <div id="supervisor-monitor-box" class="card card-inset hidden">
-              <h4>Tambah Target Monitor Baru (Supervisor / Manager)</h4>
+              <h4 data-i18n="fs_mon_add_title">Tambah Target Monitor Baru (Supervisor / Manager)</h4>
               <form id="monitor-create-form" class="form-row-3">
-                <input id="mon-name" type="text" required class="text-input" placeholder="Nama Layanan (mis. API Billing)">
+                <input id="mon-name" type="text" required class="text-input" data-i18n-placeholder="fs_mon_name_ph" placeholder="Nama Layanan (mis. API Billing)">
                 <select id="mon-site" class="select-input">
                   <option value="SEMARANG">SEMARANG</option>
                   <option value="HQ_JAKARTA">HQ_JAKARTA</option>
@@ -962,28 +976,28 @@
                   <option value="ICMP_PING">ICMP Ping LAN/WAN</option>
                   <option value="K8S_POD">Kubernetes Pod</option>
                 </select>
-                <input id="mon-endpoint" type="text" required class="text-input" placeholder="https://10.40.1.25/health atau 10.40.2.30:5432">
-                <input id="mon-host" type="text" required class="text-input" placeholder="Hostname CMDB (mis. app-cx-smg-01)">
-                <button type="submit" class="btn btn-secondary btn-sm">Tambah Monitor</button>
+                <input id="mon-endpoint" type="text" required class="text-input" data-i18n-placeholder="fs_mon_ep_ph" placeholder="https://10.40.1.25/health atau 10.40.2.30:5432">
+                <input id="mon-host" type="text" required class="text-input" data-i18n-placeholder="fs_mon_host_ph" placeholder="Hostname CMDB (mis. app-cx-smg-01)">
+                <button type="submit" class="btn btn-secondary btn-sm" data-i18n="fs_mon_add_btn">Tambah Monitor</button>
               </form>
             </div>
           </div>
 
           <div class="card">
             <div class="card-header">
-              <h3>Vulnerability Management (Trivy Container, Wazuh VM, Checkov IaC)</h3>
-              <p class="section-desc">Target SLA Patching: Critical 3 hari &bull; High 7 hari &bull; Medium 30 hari. Risk Acceptance khusus Manager.</p>
+              <h3 data-i18n="fs_vuln_title">Vulnerability Management (Trivy Container, Wazuh VM, Checkov IaC)</h3>
+              <p class="section-desc" data-i18n="fs_vuln_desc">Target SLA Patching: Critical 3 hari &bull; High 7 hari &bull; Medium 30 hari. Risk Acceptance khusus Manager.</p>
             </div>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>CVE / Policy ID</th>
-                    <th>Aset &amp; Layer</th>
-                    <th>Scanner &amp; Paket</th>
-                    <th>Severity (CVSS)</th>
-                    <th>Status &amp; SLA</th>
-                    <th>Kontrol</th>
+                    <th data-i18n="fs_vh_cve">CVE / Policy ID</th>
+                    <th data-i18n="fs_vh_asset">Aset &amp; Layer</th>
+                    <th data-i18n="fs_vh_pkg">Scanner &amp; Paket</th>
+                    <th data-i18n="fs_vh_sev">Severity (CVSS)</th>
+                    <th data-i18n="fs_vh_status">Status &amp; SLA</th>
+                    <th data-i18n="fs_vh_ctrl">Kontrol</th>
                   </tr>
                 </thead>
                 <tbody id="vulns-tbody"></tbody>
@@ -994,23 +1008,23 @@
           <div class="two-col-grid">
             <div class="card">
               <div class="card-header">
-                <h3>ISO 9001 CAPA Tracker (Corrective &amp; Preventive Action)</h3>
+                <h3 data-i18n="fs_capa_title">ISO 9001 CAPA Tracker (Corrective &amp; Preventive Action)</h3>
               </div>
               <div id="capa-list" class="handover-stack"></div>
             </div>
 
             <div class="card">
               <div class="card-header">
-                <h3>24/7 Shift Escalation Roster (L1 &rarr; L2 &rarr; Supervisor)</h3>
+                <h3 data-i18n="fs_roster_title">24/7 Shift Escalation Roster (L1 &rarr; L2 &rarr; Supervisor)</h3>
               </div>
               <div class="table-wrap">
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th>Site / Shift</th>
-                      <th>L1 &amp; L2 Lead</th>
-                      <th>Supervisor On-Call</th>
-                      <th>Kanal</th>
+                      <th data-i18n="fs_rh_shift">Site / Shift</th>
+                      <th data-i18n="fs_rh_leads">L1 &amp; L2 Lead</th>
+                      <th data-i18n="fs_rh_spv">Supervisor On-Call</th>
+                      <th data-i18n="fs_rh_chan">Kanal</th>
                     </tr>
                   </thead>
                   <tbody id="roster-tbody"></tbody>
@@ -1024,28 +1038,28 @@
         <section id="tab-enterprise" class="tab-panel hidden">
           <div class="card">
             <div class="card-header">
-              <h3>ITIL Change / Deployment Log &amp; Change-Aware Correlation</h3>
-              <p class="section-desc">Setiap deployment CI/CD atau change jaringan tercatat; insiden dalam 30 menit pasca-deploy otomatis menandai Suspected Change + Rollback Plan.</p>
+              <h3 data-i18n="ent_chg_title">ITIL Change / Deployment Log &amp; Change-Aware Correlation</h3>
+              <p class="section-desc" data-i18n="ent_chg_desc">Setiap deployment CI/CD atau change jaringan tercatat; insiden dalam 30 menit pasca-deploy otomatis menandai Suspected Change + Rollback Plan.</p>
             </div>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>Change ID &amp; Site</th>
-                    <th>Tipe &amp; Host</th>
-                    <th>Judul &amp; Ref</th>
-                    <th>Risk</th>
-                    <th>Status</th>
-                    <th>Rollback Plan</th>
+                    <th data-i18n="ent_ch_id">Change ID &amp; Site</th>
+                    <th data-i18n="ent_ch_host">Tipe &amp; Host</th>
+                    <th data-i18n="ent_ch_title">Judul &amp; Ref</th>
+                    <th data-i18n="ent_ch_risk">Risk</th>
+                    <th data-i18n="ent_ch_status">Status</th>
+                    <th data-i18n="ent_ch_rb">Rollback Plan</th>
                   </tr>
                 </thead>
                 <tbody id="changes-tbody"></tbody>
               </table>
             </div>
             <div id="supervisor-change-box" class="card card-inset hidden">
-              <h4>Catat Perubahan / Deployment Baru</h4>
+              <h4 data-i18n="ent_chg_add_title">Catat Perubahan / Deployment Baru</h4>
               <form id="change-create-form" class="form-row-3">
-                <input id="chg-title" type="text" required class="text-input" placeholder="Judul change / deploy">
+                <input id="chg-title" type="text" required class="text-input" data-i18n-placeholder="ent_chg_title_ph" placeholder="Judul change / deploy">
                 <select id="chg-site" class="select-input">
                   <option value="SEMARANG">SEMARANG</option>
                   <option value="HQ_JAKARTA">HQ_JAKARTA</option>
@@ -1056,15 +1070,15 @@
                   <option value="SECURITY_PATCH">SECURITY_PATCH</option>
                   <option value="DB_MIGRATION">DB_MIGRATION</option>
                 </select>
-                <input id="chg-host" type="text" required class="text-input" placeholder="Target Host (mis. app-cx-smg-01)">
-                <input id="chg-ref" type="text" required class="text-input" placeholder="Commit SHA / CR Number">
-                <input id="chg-rollback" type="text" required class="text-input" placeholder="Langkah rollback cepat">
+                <input id="chg-host" type="text" required class="text-input" data-i18n-placeholder="ent_chg_host_ph" placeholder="Target Host (mis. app-cx-smg-01)">
+                <input id="chg-ref" type="text" required class="text-input" data-i18n-placeholder="ent_chg_ref_ph" placeholder="Commit SHA / CR Number">
+                <input id="chg-rollback" type="text" required class="text-input" data-i18n-placeholder="ent_chg_rb_ph" placeholder="Langkah rollback cepat">
                 <select id="chg-risk" class="select-input">
                   <option value="LOW">Risk: LOW</option>
                   <option value="MEDIUM" selected>Risk: MEDIUM</option>
                   <option value="HIGH">Risk: HIGH (Manager CAB)</option>
                 </select>
-                <button type="submit" class="btn btn-primary btn-sm">Catat &amp; Deploy Change</button>
+                <button type="submit" class="btn btn-primary btn-sm" data-i18n="ent_chg_btn">Catat &amp; Deploy Change</button>
               </form>
             </div>
           </div>
@@ -1072,17 +1086,17 @@
           <div class="two-col-grid">
             <div class="card">
               <div class="card-header">
-                <h3>Shadow IT &amp; Unmanaged Asset Discovery</h3>
-                <p class="section-desc">Host/IP yang mengirim telemetri tanpa catatan CMDB otomatis ditandai agar bisa langsung di-onboard.</p>
+                <h3 data-i18n="ent_shd_title">Shadow IT &amp; Unmanaged Asset Discovery</h3>
+                <p class="section-desc" data-i18n="ent_shd_desc">Host/IP yang mengirim telemetri tanpa catatan CMDB otomatis ditandai agar bisa langsung di-onboard.</p>
               </div>
               <div class="table-wrap">
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th>Hostname / IP</th>
-                      <th>Sumber &amp; Hit</th>
-                      <th>Status</th>
-                      <th>Kontrol</th>
+                      <th data-i18n="ent_sh_host">Hostname / IP</th>
+                      <th data-i18n="ent_sh_src">Sumber &amp; Hit</th>
+                      <th data-i18n="ent_sh_status">Status</th>
+                      <th data-i18n="ent_sh_ctrl">Kontrol</th>
                     </tr>
                   </thead>
                   <tbody id="shadow-tbody"></tbody>
@@ -1093,22 +1107,22 @@
             <div id="manager-enterprise-box" class="card hidden">
               <div class="card-header card-header-split">
                 <div>
-                  <h3>Scoped Service API Keys &amp; WORM Audit Archive</h3>
-                  <p class="section-desc">Token mesin ber-scope khusus CI/CD &amp; Prometheus, plus unduhan arsip WORM SHA-256.</p>
+                  <h3 data-i18n="ent_ak_title">Scoped Service API Keys &amp; WORM Audit Archive</h3>
+                  <p class="section-desc" data-i18n="ent_ak_desc">Token mesin ber-scope khusus CI/CD &amp; Prometheus, plus unduhan arsip WORM SHA-256.</p>
                 </div>
-                <button id="export-worm-btn" type="button" class="btn btn-secondary btn-sm">
+                <button id="export-worm-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="ent_worm_btn">
                   Unduh WORM Archive (.jsonl)
                 </button>
               </div>
               <form id="apikey-create-form" class="form-row-2">
-                <input id="ak-name" type="text" required class="text-input" placeholder="Nama integrasi (mis. GitHub CI Deploy)">
+                <input id="ak-name" type="text" required class="text-input" data-i18n-placeholder="ent_ak_name_ph" placeholder="Nama integrasi (mis. GitHub CI Deploy)">
                 <select id="ak-scope" class="select-input">
                   <option value="record:change">Scope: record:change</option>
                   <option value="sync:cmdb">Scope: sync:cmdb</option>
                   <option value="read:metrics">Scope: read:metrics</option>
                   <option value="ingest:alert">Scope: ingest:alert</option>
                 </select>
-                <button type="submit" class="btn btn-primary btn-sm">Buat Service API Key</button>
+                <button type="submit" class="btn btn-primary btn-sm" data-i18n="ent_ak_btn">Buat Service API Key</button>
               </form>
               <div id="new-apikey-banner" class="inline-alert inline-alert-info hidden"></div>
               <div id="apikeys-list" class="handover-stack"></div>
@@ -1119,27 +1133,26 @@
         <!-- TAB 9: UNIVERSAL CONNECTOR HUB & CLOUD/NETWORK INTEGRATIONS (v6.0) -->
         <section id="tab-connectors" class="tab-panel hidden">
           <div class="inline-alert inline-alert-info">
-            <div>
-              <strong>Universal Connector Hub (Network, Cloud &amp; Custom Services):</strong>
-              Hubungkan perangkat network fisik (MikroTik/Cisco/FortiGate via Syslog/SNMP &amp; REST), layanan cloud (AWS, Azure, GCP, Cloudflare), Telegram, atau webhook JSON apa pun dengan enkripsi secret Fernet &amp; JSONPath Mapper tanpa kode baru.
+            <div data-i18n="conn_banner">
+              Universal Connector Hub (Network, Cloud &amp; Custom Services): Hubungkan perangkat network fisik (MikroTik/Cisco/FortiGate via Syslog/SNMP &amp; REST), layanan cloud (AWS, Azure, GCP, Cloudflare), Telegram, atau webhook JSON apa pun dengan enkripsi secret Fernet &amp; JSONPath Mapper tanpa kode baru.
             </div>
           </div>
 
           <div class="card">
             <div class="card-header">
-              <h3>Daftar Konektor &amp; Status Kesehatan</h3>
-              <p class="section-desc">Setiap konektor memiliki batas isolasi site, proteksi anti-SSRF outbound, serta uji koneksi (Test Connection).</p>
+              <h3 data-i18n="conn_list_title">Daftar Konektor &amp; Status Kesehatan</h3>
+              <p class="section-desc" data-i18n="conn_list_desc">Setiap konektor memiliki batas isolasi site, proteksi anti-SSRF outbound, serta uji koneksi (Test Connection).</p>
             </div>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>Slug &amp; Nama</th>
-                    <th>Kategori / Driver</th>
-                    <th>Arah &amp; Site</th>
-                    <th>Endpoint &amp; Auth</th>
-                    <th>Kesehatan</th>
-                    <th>Kontrol</th>
+                    <th data-i18n="conn_h_slug">Slug &amp; Nama</th>
+                    <th data-i18n="conn_h_drv">Kategori / Driver</th>
+                    <th data-i18n="conn_h_dir">Arah &amp; Site</th>
+                    <th data-i18n="conn_h_ep">Endpoint &amp; Auth</th>
+                    <th data-i18n="conn_h_health">Kesehatan</th>
+                    <th data-i18n="conn_h_ctrl">Kontrol</th>
                   </tr>
                 </thead>
                 <tbody id="connectors-tbody"></tbody>
@@ -1150,23 +1163,23 @@
           <div class="two-col-grid">
             <div id="supervisor-connector-box" class="card hidden">
               <div class="card-header">
-                <h3>Daftarkan Konektor Baru (Supervisor / Manager)</h3>
-                <p class="section-desc">Kredensial/token dienkripsi Fernet di database dan tidak pernah ditampilkan ulang via API.</p>
+                <h3 data-i18n="conn_add_title">Daftarkan Konektor Baru (Supervisor / Manager)</h3>
+                <p class="section-desc" data-i18n="conn_add_desc">Kredensial/token dienkripsi Fernet di database dan tidak pernah ditampilkan ulang via API.</p>
               </div>
               <form id="connector-create-form" class="stack-sm">
                 <div class="form-row-2">
                   <div class="form-group">
-                    <label for="conn-slug">Slug URL Unik</label>
-                    <input id="conn-slug" type="text" required pattern="^[a-z0-9][a-z0-9_-]*$" class="text-input" placeholder="mis. uptime-kuma-hq">
+                    <label for="conn-slug" data-i18n="conn_lbl_slug">Slug URL Unik</label>
+                    <input id="conn-slug" type="text" required pattern="^[a-z0-9][a-z0-9_-]*$" class="text-input" data-i18n-placeholder="conn_slug_ph" placeholder="mis. uptime-kuma-hq">
                   </div>
                   <div class="form-group">
-                    <label for="conn-name">Nama Layanan / Perangkat</label>
-                    <input id="conn-name" type="text" required class="text-input" placeholder="mis. Uptime Kuma / Core Router">
+                    <label for="conn-name" data-i18n="conn_lbl_name">Nama Layanan / Perangkat</label>
+                    <input id="conn-name" type="text" required class="text-input" data-i18n-placeholder="conn_name_ph" placeholder="mis. Uptime Kuma / Core Router">
                   </div>
                 </div>
                 <div class="form-row-3">
                   <div class="form-group">
-                    <label for="conn-category">Kategori</label>
+                    <label for="conn-category" data-i18n="conn_lbl_cat">Kategori</label>
                     <select id="conn-category" class="select-input">
                       <option value="NETWORK_DEVICE">NETWORK_DEVICE</option>
                       <option value="CLOUD_PROVIDER">CLOUD_PROVIDER</option>
@@ -1176,7 +1189,7 @@
                     </select>
                   </div>
                   <div class="form-group">
-                    <label for="conn-driver">Vendor Driver</label>
+                    <label for="conn-driver" data-i18n="conn_lbl_drv">Vendor Driver</label>
                     <select id="conn-driver" class="select-input">
                       <option value="GENERIC_WEBHOOK">GENERIC_WEBHOOK (JSONPath)</option>
                       <option value="MIKROTIK_REST">MIKROTIK_REST</option>
@@ -1191,7 +1204,7 @@
                     </select>
                   </div>
                   <div class="form-group">
-                    <label for="conn-site">Site Scope</label>
+                    <label for="conn-site" data-i18n="conn_lbl_site">Site Scope</label>
                     <select id="conn-site" class="select-input">
                       <option value="SEMARANG">SEMARANG</option>
                       <option value="HQ_JAKARTA">HQ_JAKARTA</option>
@@ -1201,11 +1214,11 @@
                 </div>
                 <div class="form-row-2">
                   <div class="form-group">
-                    <label for="conn-url">Endpoint URL Outbound (HTTPS opsional)</label>
-                    <input id="conn-url" type="text" class="text-input" placeholder="https://api.service-anda.co.id">
+                    <label for="conn-url" data-i18n="conn_lbl_url">Endpoint URL Outbound (HTTPS opsional)</label>
+                    <input id="conn-url" type="text" class="text-input" data-i18n-placeholder="conn_url_ph" placeholder="https://api.service-anda.co.id">
                   </div>
                   <div class="form-group">
-                    <label for="conn-auth">Metode Auth &amp; Secret/Token</label>
+                    <label for="conn-auth" data-i18n="conn_lbl_auth">Metode Auth &amp; Secret/Token</label>
                     <select id="conn-auth" class="select-input">
                       <option value="BEARER">BEARER</option>
                       <option value="API_KEY">API_KEY</option>
@@ -1216,21 +1229,21 @@
                   </div>
                 </div>
                 <div class="form-group">
-                  <label for="conn-secret">Secret / API Token / Password (Opsional, dienkripsi saat disimpan)</label>
-                  <input id="conn-secret" type="password" autocomplete="off" class="text-input" placeholder="Biarkan kosong jika tidak ada">
+                  <label for="conn-secret" data-i18n="conn_lbl_secret">Secret / API Token / Password (Opsional, dienkripsi saat disimpan)</label>
+                  <input id="conn-secret" type="password" autocomplete="off" class="text-input" data-i18n-placeholder="conn_secret_ph" placeholder="Biarkan kosong jika tidak ada">
                 </div>
                 <div class="form-group">
-                  <label for="conn-mapping">JSONPath Field Mapping / Metadata JSON</label>
+                  <label for="conn-mapping" data-i18n="conn_lbl_map">JSONPath Field Mapping / Metadata JSON</label>
                   <input id="conn-mapping" type="text" class="text-input" value='{"host":"$.device.name","title":"$.message","severity":"$.severity"}' placeholder='{"host":"$.device.name","title":"$.message","severity":"$.severity"}'>
                 </div>
-                <button type="submit" class="btn btn-primary btn-sm">Simpan &amp; Daftarkan Konektor</button>
+                <button type="submit" class="btn btn-primary btn-sm" data-i18n="conn_save_btn">Simpan &amp; Daftarkan Konektor</button>
               </form>
             </div>
 
             <div class="card">
               <div class="card-header">
-                <h3>Endpoint Siap Pakai (Cloud, Network &amp; Collector)</h3>
-                <p class="section-desc">Autentikasi menggunakan <code>X-Webhook-Signature</code> (HMAC) atau <code>X-API-Key</code>.</p>
+                <h3 data-i18n="conn_guide_title">Endpoint Siap Pakai (Cloud, Network &amp; Collector)</h3>
+                <p class="section-desc" data-i18n="conn_guide_desc">Autentikasi menggunakan X-Webhook-Signature (HMAC) atau X-API-Key.</p>
               </div>
               <pre class="code-preview">Cloud Native Webhooks:
   POST /api/v1/ingest/universal/aws         (GuardDuty, CloudWatch, SNS)
@@ -1278,14 +1291,14 @@ Remote Site Collector CLI (Cabang di balik NAT):
       <div id="drawer-correlation-box" class="inline-alert inline-alert-danger hidden"></div>
 
       <div class="detail-meta-grid">
-        <div><span class="meta-k">Host / VLAN</span><strong id="drawer-host">-</strong></div>
-        <div><span class="meta-k">Pemilik Aset</span><strong id="drawer-owner">-</strong></div>
-        <div><span class="meta-k">Status &amp; SLA</span><strong id="drawer-status">-</strong></div>
-        <div><span class="meta-k">Jumlah Event Digabung</span><strong id="drawer-events" class="tabular">-</strong></div>
+        <div><span class="meta-k" data-i18n="drw_meta_host">Host / VLAN</span><strong id="drawer-host">-</strong></div>
+        <div><span class="meta-k" data-i18n="drw_meta_owner">Pemilik Aset</span><strong id="drawer-owner">-</strong></div>
+        <div><span class="meta-k" data-i18n="drw_meta_status">Status &amp; SLA</span><strong id="drawer-status">-</strong></div>
+        <div><span class="meta-k" data-i18n="drw_meta_events">Jumlah Event Digabung</span><strong id="drawer-events" class="tabular">-</strong></div>
       </div>
 
       <div class="runbook-box">
-        <span class="meta-k">Runbook Terkait (Auto-Enriched)</span>
+        <span class="meta-k" data-i18n="drw_runbook_lbl">Runbook Terkait (Auto-Enriched)</span>
         <strong id="drawer-runbook">-</strong>
       </div>
 
@@ -1294,22 +1307,22 @@ Remote Site Collector CLI (Cabang di balik NAT):
       <div id="drawer-change-box" class="inline-alert inline-alert-warn hidden"></div>
 
       <div id="drawer-enrichment-box" class="card card-inset hidden">
-        <h4>Enrichment Otomatis (Threat Intel SOC &amp; Diagnostik NOC)</h4>
+        <h4 data-i18n="drw_enrich_title">Enrichment Otomatis (Threat Intel SOC &amp; Diagnostik NOC)</h4>
         <div id="drawer-enrichment-content" class="stack-sm"></div>
       </div>
 
       <div class="drawer-status-actions">
-        <button id="drawer-ack-btn" type="button" class="btn btn-secondary btn-sm">Acknowledge</button>
-        <button id="drawer-resolve-btn" type="button" class="btn btn-primary btn-sm">Tandai Resolved</button>
-        <button id="drawer-pir-btn" type="button" class="btn btn-secondary btn-sm">Unduh PIR (.md)</button>
+        <button id="drawer-ack-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="drw_ack_btn">Acknowledge</button>
+        <button id="drawer-resolve-btn" type="button" class="btn btn-primary btn-sm" data-i18n="drw_res_btn">Tandai Resolved</button>
+        <button id="drawer-pir-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="drw_pir_btn">Unduh PIR (.md)</button>
       </div>
 
       <div class="card card-inset">
-        <h4>Ajukan Tindakan Containment Ber-Guardrail</h4>
+        <h4 data-i18n="drw_gr_title">Ajukan Tindakan Containment Ber-Guardrail</h4>
         <form id="drawer-guardrail-form" class="stack-sm">
           <div class="form-row-2">
             <div class="form-group">
-              <label for="gr-action-type">Jenis Aksi</label>
+              <label for="gr-action-type" data-i18n="drw_gr_type">Jenis Aksi</label>
               <select id="gr-action-type" class="select-input">
                 <option value="BLOCK_IP_FORTIGATE">Blokir IP di FortiGate</option>
                 <option value="BLOCK_IP_MIKROTIK">Blokir IP di MikroTik RouterOS</option>
@@ -1320,43 +1333,43 @@ Remote Site Collector CLI (Cabang di balik NAT):
               </select>
             </div>
             <div class="form-group">
-              <label for="gr-ttl">TTL Auto-Expire (Jam)</label>
+              <label for="gr-ttl" data-i18n="drw_gr_ttl">TTL Auto-Expire (Jam)</label>
               <input id="gr-ttl" type="number" min="1" max="24" value="4" class="text-input">
             </div>
           </div>
           <div class="form-group">
-            <label for="gr-target">Target (IP / Hostname / Akun)</label>
-            <input id="gr-target" type="text" required class="text-input" placeholder="Mis. 198.51.100.77 atau 103.10.20.1">
+            <label for="gr-target" data-i18n="drw_gr_target">Target (IP / Hostname / Akun)</label>
+            <input id="gr-target" type="text" required class="text-input" data-i18n-placeholder="drw_gr_target_ph" placeholder="Mis. 198.51.100.77 atau 103.10.20.1">
           </div>
           <div class="form-group">
-            <label for="gr-reason">Alasan Teknis &amp; Bukti Log</label>
-            <input id="gr-reason" type="text" required class="text-input" placeholder="Mis. Terbukti brute-force & login ilegal pada rule 100105">
+            <label for="gr-reason" data-i18n="drw_gr_reason">Alasan Teknis &amp; Bukti Log</label>
+            <input id="gr-reason" type="text" required class="text-input" data-i18n-placeholder="drw_gr_reason_ph" placeholder="Mis. Terbukti brute-force & login ilegal pada rule 100105">
           </div>
-          <button type="submit" class="btn btn-secondary btn-sm">Ajukan ke Antrean Guardrail</button>
+          <button type="submit" class="btn btn-secondary btn-sm" data-i18n="drw_gr_submit">Ajukan ke Antrean Guardrail</button>
         </form>
       </div>
 
       <div>
-        <h4>Log Alert Terkait (Sampel Terkini)</h4>
+        <h4 data-i18n="drw_alerts_title">Log Alert Terkait (Sampel Terkini)</h4>
         <div id="drawer-alerts-list" class="alert-list"></div>
       </div>
 
       <div class="card card-inset">
-        <h4>Catat RCA 5 Whys ke Append-Only Ledger</h4>
+        <h4 data-i18n="drw_ledger_title">Catat RCA 5 Whys ke Append-Only Ledger</h4>
         <form id="drawer-ledger-form" class="stack-sm">
           <div class="form-group">
-            <label for="dl-rca">Akar Masalah (5 Whys)</label>
-            <input id="dl-rca" type="text" required class="text-input" placeholder="Mis. Brute-force mengarah ke port SSH terbuka tanpa MFA">
+            <label for="dl-rca" data-i18n="drw_ledger_rca">Akar Masalah (5 Whys)</label>
+            <input id="dl-rca" type="text" required class="text-input" data-i18n-placeholder="drw_ledger_rca_ph" placeholder="Mis. Brute-force mengarah ke port SSH terbuka tanpa MFA">
           </div>
           <div class="form-group">
-            <label for="dl-res">Tindakan Resolusi Terbukti</label>
-            <input id="dl-res" type="text" required class="text-input" placeholder="Mis. Cabut sesi aktif, reset sandi, blokir IP TTL 12 jam">
+            <label for="dl-res" data-i18n="drw_ledger_res">Tindakan Resolusi Terbukti</label>
+            <input id="dl-res" type="text" required class="text-input" data-i18n-placeholder="drw_ledger_res_ph" placeholder="Mis. Cabut sesi aktif, reset sandi, blokir IP TTL 12 jam">
           </div>
           <div class="form-group">
-            <label for="dl-capa">CAPA Pencegahan Permanen</label>
-            <input id="dl-capa" type="text" required class="text-input" placeholder="Mis. Tutup SSH publik via bastion + hardening Ansible">
+            <label for="dl-capa" data-i18n="drw_ledger_capa">CAPA Pencegahan Permanen</label>
+            <input id="dl-capa" type="text" required class="text-input" data-i18n-placeholder="drw_ledger_capa_ph" placeholder="Mis. Tutup SSH publik via bastion + hardening Ansible">
           </div>
-          <button type="submit" class="btn btn-primary btn-sm">Simpan ke Decision Ledger</button>
+          <button type="submit" class="btn btn-primary btn-sm" data-i18n="drw_ledger_submit">Simpan ke Decision Ledger</button>
         </form>
       </div>
     </div>
@@ -1372,10 +1385,10 @@ Remote Site Collector CLI (Cabang di balik NAT):
     aria-labelledby="password-modal-title"
   >
     <div class="modal-header">
-      <h3 id="password-modal-title">Ganti Kata Sandi Akun</h3>
+      <h3 id="password-modal-title" data-i18n="pw_title">Ganti Kata Sandi Akun</h3>
       <button id="password-modal-close" type="button" class="icon-btn" aria-label="Tutup modal">&times;</button>
     </div>
-    <p class="section-desc">
+    <p class="section-desc" data-i18n="pw_desc">
       Minimal 10 karakter dengan kombinasi huruf besar, huruf kecil, angka, dan simbol. Semua sesi lama akan dicabut otomatis.
     </p>
     <div id="password-modal-error" class="inline-alert inline-alert-danger hidden" role="alert">
@@ -1383,24 +1396,25 @@ Remote Site Collector CLI (Cabang di balik NAT):
     </div>
     <form id="change-password-form" class="stack-md">
       <div class="form-group">
-        <label for="cp-current">Kata Sandi Saat Ini</label>
+        <label for="cp-current" data-i18n="pw_cur">Kata Sandi Saat Ini</label>
         <input id="cp-current" type="password" autocomplete="current-password" required class="text-input">
       </div>
       <div class="form-group">
-        <label for="cp-new">Kata Sandi Baru</label>
+        <label for="cp-new" data-i18n="pw_new">Kata Sandi Baru</label>
         <input id="cp-new" type="password" autocomplete="new-password" minlength="10" required class="text-input">
       </div>
       <div class="form-group">
-        <label for="cp-confirm">Konfirmasi Kata Sandi Baru</label>
+        <label for="cp-confirm" data-i18n="pw_conf">Konfirmasi Kata Sandi Baru</label>
         <input id="cp-confirm" type="password" autocomplete="new-password" minlength="10" required class="text-input">
       </div>
       <div class="drawer-status-actions">
-        <button id="password-modal-cancel" type="button" class="btn btn-secondary btn-sm">Batal</button>
-        <button id="password-modal-submit" type="submit" class="btn btn-primary btn-sm">Simpan Kata Sandi</button>
+        <button id="password-modal-cancel" type="button" class="btn btn-secondary btn-sm" data-i18n="pw_cancel">Batal</button>
+        <button id="password-modal-submit" type="submit" class="btn btn-primary btn-sm" data-i18n="pw_save">Simpan Kata Sandi</button>
       </div>
     </form>
   </div>
 
+  <script src="/static/js/i18n.js" defer></script>
   <script src="/static/js/app.js" defer></script>
 </body>
 </html>

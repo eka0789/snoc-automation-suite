@@ -1943,6 +1943,47 @@ class SnocAutomationSuiteTests(unittest.TestCase):
             self.assertTrue(metrics["dynamic_connector_ticket"].startswith("INC-"))
             self.assertTrue(metrics["syslog_ticket"].startswith("INC-"))
 
+    def test_35_bilingual_i18n_assets_and_key_parity(self) -> None:
+        import re
+        import subprocess
+        from pathlib import Path
+
+        root_dir = Path(__file__).resolve().parent.parent
+        html_text = (root_dir / "frontend" / "index.html").read_text(encoding="utf-8")
+        i18n_text = (root_dir / "frontend" / "js" / "i18n.js").read_text(encoding="utf-8")
+
+        with self.TestClient(self.app) as anon:
+            idx_resp = anon.get("/")
+            self.assertEqual(idx_resp.status_code, 200)
+            self.assertIn("/static/js/i18n.js", idx_resp.text)
+            self.assertIn('data-lang="id"', idx_resp.text)
+            self.assertIn('data-lang="en"', idx_resp.text)
+
+            js_resp = anon.get("/static/js/i18n.js")
+            self.assertEqual(js_resp.status_code, 200)
+            self.assertIn("DICTIONARIES", js_resp.text)
+
+        # Verify syntax and 100% key parity between ID and EN dictionaries + HTML keys
+        node_script = (
+            "const fs = require('fs'); const vm = require('vm');"
+            "const sandbox = { window: {}, document: { documentElement: { setAttribute(){} }, querySelectorAll(){ return []; } }, localStorage: { getItem(){ return null; }, setItem(){} } };"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(root_dir / 'frontend' / 'js' / 'i18n.js'))}, 'utf8'), sandbox);"
+            "const d = sandbox.window.SnocI18n.DICTIONARIES;"
+            "const idKeys = new Set(Object.keys(d.id)); const enKeys = new Set(Object.keys(d.en));"
+            "const missingEn = [...idKeys].filter(k => !enKeys.has(k));"
+            "const missingId = [...enKeys].filter(k => !idKeys.has(k));"
+            "if (missingEn.length || missingId.length) { console.error({missingEn, missingId}); process.exit(2); }"
+            "console.log(JSON.stringify({idCount: idKeys.size, enCount: enKeys.size, keys: [...idKeys]}));"
+        )
+        proc = subprocess.run(["node", "-e", node_script], capture_output=True, text=True, check=True)
+        parsed = json.loads(proc.stdout.strip())
+        dict_keys = set(parsed["keys"])
+        self.assertGreaterEqual(parsed["idCount"], 150)
+
+        html_keys = set(re.findall(r'data-i18n(?:-placeholder|-aria-label)?="([^"]+)"', html_text))
+        missing_html_keys = sorted(html_keys - dict_keys)
+        self.assertEqual(missing_html_keys, [], f"Missing i18n keys referenced by index.html: {missing_html_keys}")
+
 
 if __name__ == "__main__":
     unittest.main()

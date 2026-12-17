@@ -2,43 +2,17 @@
   "use strict";
 
   const DEMO_PASS_HINT = "SnocDemo!2026";
+  const t = (key) => (window.SnocI18n ? window.SnocI18n.t(key) : key);
   const TAB_META = {
-    overview: {
-      title: "Overview & Simulator Case Problem",
-      subtitle: "Pemantauan otomatis terpadu NOC + SOC untuk efisiensi operasional BPO 24/7",
-    },
-    tickets: {
-      title: "Tiket SNOC & Auto-Enrichment GLPI",
-      subtitle: "Tiket terdeduplikasi otomatis lengkap dengan Runbook, CMDB Owner & Korelasi Silang",
-    },
-    guardrails: {
-      title: "Guardrail Human-in-the-Loop & Allowlist",
-      subtitle: "Proteksi wajib sebelum blokir IP/isolasi EDR: Approval, Allowlist, TTL & 1-Click Rollback",
-    },
-    ops: {
-      title: "Kesehatan Agen, Hardening Drift & Handover Shift",
-      subtitle: "Pantau agen Wazuh/EDR, deviasi baseline CIS Ansible, dan konfirmasi tertulis antar-shift",
-    },
-    compliance: {
-      title: "Kepatuhan ISO/IEC 27001 & Audit Trail",
-      subtitle: "Bukti audit otomatis yang siap ditunjukkan saat tinjauan Manager, GM, atau Auditor Klien",
-    },
-    playbooks: {
-      title: "Declarative YAML Playbooks & Append-Only RCA Ledger",
-      subtitle: "Aturan orkestrasi NOC+SOC berbasis YAML (Keep/StackStorm) & memori keputusan 5 Whys berantai hash SHA-256",
-    },
-    fullstack: {
-      title: "Full-Stack Monitoring, Vulnerability Management & CAPA (v4.0)",
-      subtitle: "Synthetic App/DB/SSL/K8s Probing, CVE SLA Tracking (Trivy/Wazuh/Checkov), ISO 9001 CAPA & Roster 24/7",
-    },
-    enterprise: {
-      title: "ITIL Change Correlation, Shadow IT, API Keys & WORM Archive (v5.0)",
-      subtitle: "Lacak deploy CI/CD, deteksi aset tak terdaftar (Shadow IT), API key ber-scope, serta ekspor WORM ISO 27001",
-    },
-    connectors: {
-      title: "Universal Connector Hub, Multi-Cloud & Network Collector (v6.0)",
-      subtitle: "Hubungkan perangkat jaringan, cloud AWS/Azure/GCP/Cloudflare, JSONPath webhook, & remote site collector",
-    },
+    overview: { titleKey: "tab_overview_title", subKey: "tab_overview_sub" },
+    tickets: { titleKey: "tab_tickets_title", subKey: "tab_tickets_sub" },
+    guardrails: { titleKey: "tab_guardrails_title", subKey: "tab_guardrails_sub" },
+    ops: { titleKey: "tab_ops_title", subKey: "tab_ops_sub" },
+    compliance: { titleKey: "tab_compliance_title", subKey: "tab_compliance_sub" },
+    playbooks: { titleKey: "tab_playbooks_title", subKey: "tab_playbooks_sub" },
+    fullstack: { titleKey: "tab_fullstack_title", subKey: "tab_fullstack_sub" },
+    enterprise: { titleKey: "tab_enterprise_title", subKey: "tab_enterprise_sub" },
+    connectors: { titleKey: "tab_connectors_title", subKey: "tab_connectors_sub" },
   };
 
   let liveEventSource = null;
@@ -166,7 +140,7 @@
   function applyTheme(theme) {
     document.documentElement.setAttribute("data-theme", theme);
     localStorage.setItem("snoc_theme", theme);
-    el("theme-toggle-btn").textContent = theme === "dark" ? "Mode Terang" : "Mode Gelap";
+    el("theme-toggle-btn").textContent = theme === "dark" ? t("theme_light") : t("theme_dark");
   }
 
   function switchTab(tabName) {
@@ -181,8 +155,8 @@
       panel.classList.toggle("active", panel.id === `tab-${tabName}`);
     });
     const meta = TAB_META[tabName] || TAB_META.overview;
-    el("page-title").textContent = meta.title;
-    el("page-subtitle").textContent = meta.subtitle;
+    el("page-title").textContent = t(meta.titleKey);
+    el("page-subtitle").textContent = t(meta.subKey);
     closeMobileNav();
   }
 
@@ -202,18 +176,27 @@
   }
 
   function renderSummary(summary) {
+    const isEn = window.SnocI18n && window.SnocI18n.getLang() === "en";
     el("exec-mode-badge").textContent = `MODE: ${summary.execution_mode || "DRY_RUN"}`;
     el("kpi-noise").textContent = `${summary.noise_reduction_pct}%`;
-    el("kpi-noise-sub").textContent = `${summary.deduplicated_alerts} dari ${summary.total_alerts} alert dikompresi`;
+    el("kpi-noise-sub").textContent = isEn
+      ? `${summary.deduplicated_alerts} of ${summary.total_alerts} alerts compressed`
+      : `${summary.deduplicated_alerts} dari ${summary.total_alerts} alert dikompresi`;
 
     el("kpi-p1p2").textContent = String(summary.active_p1_p2);
-    el("kpi-p1p2-sub").textContent = `${summary.correlated_snoc_incidents} SNOC • ${summary.sla_breached_count || 0} SLA breach`;
+    el("kpi-p1p2-sub").textContent = isEn
+      ? `${summary.correlated_snoc_incidents} SNOC • ${summary.sla_breached_count || 0} SLA breached`
+      : `${summary.correlated_snoc_incidents} SNOC • ${summary.sla_breached_count || 0} SLA breach`;
 
     el("kpi-guardrail").textContent = String(summary.pending_guardrails);
-    el("kpi-guardrail-sub").textContent = `${summary.blocked_allowlist_saves} allowlist save • ${summary.dlq_pending_count || 0} DLQ`;
+    el("kpi-guardrail-sub").textContent = isEn
+      ? `${summary.blocked_allowlist_saves} allowlist saves • ${summary.dlq_pending_count || 0} DLQ`
+      : `${summary.blocked_allowlist_saves} allowlist save • ${summary.dlq_pending_count || 0} DLQ`;
 
     el("kpi-audit").textContent = `${summary.audit_readiness_pct}%`;
-    el("kpi-audit-sub").textContent = `${summary.online_agents}/${summary.total_assets} agen online • handover ${summary.handover_compliance_pct}%`;
+    el("kpi-audit-sub").textContent = isEn
+      ? `${summary.online_agents}/${summary.total_assets} agents online • handover ${summary.handover_compliance_pct}%`
+      : `${summary.online_agents}/${summary.total_assets} agen online • handover ${summary.handover_compliance_pct}%`;
 
     el("nav-badge-tickets").textContent = String(summary.open_tickets);
     el("nav-badge-guardrails").textContent = String(summary.pending_guardrails);
@@ -222,16 +205,24 @@
     el("nav-badge-connectors").textContent = String(summary.connectors_active || 0);
 
     el("kpi-mtta-mttr").textContent = `${summary.mtta_minutes || 0} / ${summary.mttr_minutes || 0}`;
-    el("kpi-mtta-mttr-sub").textContent = `MTTD ${summary.mttd_minutes || 0} mnt • OLA ${summary.ola_compliance_pct || 100}%`;
+    el("kpi-mtta-mttr-sub").textContent = isEn
+      ? `MTTD ${summary.mttd_minutes || 0}m • OLA ${summary.ola_compliance_pct || 100}%`
+      : `MTTD ${summary.mttd_minutes || 0} mnt • OLA ${summary.ola_compliance_pct || 100}%`;
 
     el("kpi-sla-pct").textContent = `${summary.sla_compliance_pct || 100}%`;
-    el("kpi-sla-sub").textContent = `${summary.sla_breached_count || 0} tiket melewati SLA`;
+    el("kpi-sla-sub").textContent = isEn
+      ? `${summary.sla_breached_count || 0} tickets breached SLA`
+      : `${summary.sla_breached_count || 0} tiket melewati SLA`;
 
     el("kpi-monitors").textContent = `${summary.monitors_healthy || 0}/${summary.monitors_total || 0}`;
-    el("kpi-monitors-sub").textContent = `${summary.monitors_down || 0} target down/degraded`;
+    el("kpi-monitors-sub").textContent = isEn
+      ? `${summary.monitors_down || 0} targets down/degraded`
+      : `${summary.monitors_down || 0} target down/degraded`;
 
     el("kpi-vulns-capa").textContent = `${summary.vulns_critical_high || 0} / ${summary.capa_open || 0}`;
-    el("kpi-vulns-capa-sub").textContent = `${summary.capa_overdue || 0} CAPA overdue • ${summary.vulns_sla_breached || 0} CVE lewat SLA`;
+    el("kpi-vulns-capa-sub").textContent = isEn
+      ? `${summary.capa_overdue || 0} CAPA overdue • ${summary.vulns_sla_breached || 0} CVEs past SLA`
+      : `${summary.capa_overdue || 0} CAPA overdue • ${summary.vulns_sla_breached || 0} CVE lewat SLA`;
   }
 
   function renderTickets(tickets) {
@@ -300,7 +291,7 @@
       const openBtn = document.createElement("button");
       openBtn.type = "button";
       openBtn.className = "btn btn-secondary btn-sm";
-      openBtn.textContent = "Detail";
+      openBtn.textContent = t("js_btn_details");
       openBtn.addEventListener("click", () => openTicketDrawer(ticket.id));
       tdAct.appendChild(openBtn);
 
@@ -354,21 +345,21 @@
 
         const tdControl = document.createElement("td");
         if (!canDecide) {
-          tdControl.appendChild(makeBadge("Khusus Supervisor/Manager", "neutral"));
+          tdControl.appendChild(makeBadge(t("js_spv_only"), "neutral"));
         } else if (item.status === "PENDING_APPROVAL") {
           const btnWrap = document.createElement("div");
           btnWrap.className = "filter-group";
           const approveBtn = document.createElement("button");
           approveBtn.type = "button";
           approveBtn.className = "btn btn-primary btn-sm";
-          approveBtn.textContent = "Approve";
-          approveBtn.addEventListener("click", () => decideGuardrail(item.id, "APPROVE", "Tervalidasi oleh Supervisor"));
+          approveBtn.textContent = t("js_btn_approve");
+          approveBtn.addEventListener("click", () => decideGuardrail(item.id, "APPROVE", "Validated by Supervisor"));
 
           const rejectBtn = document.createElement("button");
           rejectBtn.type = "button";
           rejectBtn.className = "btn btn-secondary btn-sm";
-          rejectBtn.textContent = "Reject";
-          rejectBtn.addEventListener("click", () => decideGuardrail(item.id, "REJECT", "Ditolak berdasarkan verifikasi log"));
+          rejectBtn.textContent = t("js_btn_reject");
+          rejectBtn.addEventListener("click", () => decideGuardrail(item.id, "REJECT", "Rejected after log review"));
 
           btnWrap.append(approveBtn, rejectBtn);
           tdControl.appendChild(btnWrap);
@@ -376,8 +367,8 @@
           const rbBtn = document.createElement("button");
           rbBtn.type = "button";
           rbBtn.className = "btn btn-danger-outline btn-sm";
-          rbBtn.textContent = "Rollback 1-Klik";
-          rbBtn.addEventListener("click", () => decideGuardrail(item.id, "ROLLBACK", "Rollback terotorisasi pasca-verifikasi"));
+          rbBtn.textContent = t("js_btn_rollback");
+          rbBtn.addEventListener("click", () => decideGuardrail(item.id, "ROLLBACK", "Authorized post-verification rollback"));
           tdControl.appendChild(rbBtn);
         } else {
           tdControl.textContent = "-";
@@ -407,7 +398,7 @@
         const delBtn = document.createElement("button");
         delBtn.type = "button";
         delBtn.className = "btn btn-danger-outline btn-sm";
-        delBtn.textContent = "Hapus";
+        delBtn.textContent = t("js_btn_del");
         delBtn.addEventListener("click", () => deleteAllowlistEntry(entry.id, entry.value));
         tdAct.appendChild(delBtn);
       } else {
@@ -1168,7 +1159,7 @@
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "btn btn-primary btn-sm";
-        btn.textContent = "Onboard ke CMDB";
+        btn.textContent = t("js_btn_onboard");
         btn.addEventListener("click", () => onboardShadow(s.id));
         tdAct.appendChild(btn);
       } else {
@@ -1284,14 +1275,14 @@
         const testBtn = document.createElement("button");
         testBtn.type = "button";
         testBtn.className = "btn btn-secondary btn-sm";
-        testBtn.textContent = "Test";
+        testBtn.textContent = t("js_btn_test");
         testBtn.addEventListener("click", () => testConnector(c.id));
         wrap.appendChild(testBtn);
 
         const togBtn = document.createElement("button");
         togBtn.type = "button";
         togBtn.className = "btn btn-secondary btn-sm";
-        togBtn.textContent = c.is_enabled ? "Nonaktifkan" : "Aktifkan";
+        togBtn.textContent = c.is_enabled ? t("js_btn_disable") : t("js_btn_enable");
         togBtn.addEventListener("click", () => toggleConnector(c.id, !c.is_enabled));
         wrap.appendChild(togBtn);
 
@@ -1299,13 +1290,13 @@
           const delBtn = document.createElement("button");
           delBtn.type = "button";
           delBtn.className = "btn btn-danger-outline btn-sm";
-          delBtn.textContent = "Hapus";
+          delBtn.textContent = t("js_btn_del");
           delBtn.addEventListener("click", () => deleteConnectorItem(c.id, c.slug));
           wrap.appendChild(delBtn);
         }
         tdCtrl.appendChild(wrap);
       } else {
-        tdCtrl.textContent = "Read-Only";
+        tdCtrl.textContent = t("js_readonly");
       }
 
       tr.append(tdSlug, tdDrv, tdDir, tdEp, tdHealth, tdCtrl);
@@ -1389,7 +1380,7 @@
         if (cfg.demo_mode) {
           demoBox.classList.remove("hidden");
           const hint = el("demo-pass-hint-label");
-          if (hint) hint.textContent = `Sandi standar demo: ${DEMO_PASS_HINT}`;
+          if (hint) hint.textContent = `${t("login_demo_hint_prefix")}: ${DEMO_PASS_HINT}`;
         } else {
           demoBox.remove();
         }
@@ -1414,6 +1405,7 @@
   }
 
   async function initSession() {
+    if (window.SnocI18n) window.SnocI18n.applyTranslations();
     const savedTheme = localStorage.getItem("snoc_theme") || "light";
     applyTheme(savedTheme);
     await loadPublicConfig();
@@ -1427,6 +1419,20 @@
   }
 
   function wireEvents() {
+    document.querySelectorAll(".lang-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (!window.SnocI18n) return;
+        const nextLang = btn.getAttribute("data-lang") || "id";
+        window.SnocI18n.setLang(nextLang);
+        window.SnocI18n.applyTranslations();
+        applyTheme(document.documentElement.getAttribute("data-theme") || "light");
+        switchTab(state.activeTab || "overview");
+        const hint = el("demo-pass-hint-label");
+        if (hint) hint.textContent = `${t("login_demo_hint_prefix")}: ${DEMO_PASS_HINT}`;
+        if (state.user) refreshAllData();
+        showToast(t("js_lang_switched"));
+      });
+    });
     document.querySelectorAll(".demo-fill-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         el("login-email").value = btn.dataset.email || "";
@@ -1826,7 +1832,7 @@
     el("wallboard-toggle-btn").addEventListener("click", () => {
       const enabled = document.body.classList.toggle("wallboard-mode");
       if (enabled) applyTheme("dark");
-      showToast(enabled ? "Mode Wallboard TV 24/7 aktif (Tekan Esc untuk keluar)." : "Mode Wallboard TV dinonaktifkan.");
+      showToast(enabled ? t("js_wallboard_on") : t("js_wallboard_off"));
     });
 
     el("drawer-pir-btn").addEventListener("click", () => {
