@@ -45,6 +45,9 @@ def init_db() -> None:
             if "enrichment_json" not in cols:
                 with engine.begin() as conn:
                     conn.execute(text("ALTER TABLE tickets ADD COLUMN enrichment_json TEXT"))
+            if "escalation_level" not in cols:
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE tickets ADD COLUMN escalation_level INTEGER NOT NULL DEFAULT 0"))
         if insp.has_table("alerts"):
             acols = {c["name"] for c in insp.get_columns("alerts")}
             if "suppressed_reason" not in acols:

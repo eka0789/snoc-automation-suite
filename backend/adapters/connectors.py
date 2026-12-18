@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import logging
 import re
+import smtplib
+from email.message import EmailMessage
 from typing import Any
 from urllib.parse import quote
 
@@ -19,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from backend.config import get_settings
 from backend.repositories.snoc_repo import SnocRepository
-from backend.security import decrypt_connector_secret, validate_outbound_url
+from backend.security import decrypt_connector_secret, validate_outbound_host, validate_outbound_url
 
 logger = logging.getLogger("snoc_adapters")
 
@@ -114,8 +116,62 @@ def _sanitize_forti_obj_name(target: str) -> str:
     return f"SNOC_BLK_{cleaned[:48]}"
 
 
+class EmailSmtpNotifierAdapter:
+    """Dispatches operational/escalation emails over verified SMTP STARTTLS/SSL with DLQ fallback."""
+
+    @staticmethod
+    def send(
+        db: Session,
+        site_code: str,
+        severity: str,
+        title: str,
+        summary: str,
+    ) -> str:
+        settings = get_settings()
+        repo = SnocRepository(db)
+        smtp_host = settings.snoc_smtp_host.strip()
+        recipients = settings.smtp_recipient_list
+        if not smtp_host or not recipients:
+            return "SKIPPED_UNCONFIGURED"
+
+        try:
+            safe_host = validate_outbound_host(smtp_host, allowed_internal_hosts=settings.allowed_connector_host_set)
+            msg = EmailMessage()
+            msg["Subject"] = f"[SNOC-Flow][{severity}][{site_code}] {title}"
+            msg["From"] = settings.snoc_smtp_from_email
+            msg["To"] = ", ".join(recipients)
+            msg.set_content(f"Site: {site_code}\nSeverity: {severity}\nTitle: {title}\n\n{summary}")
+
+            if settings.snoc_smtp_port == 465:
+                with smtplib.SMTP_SSL(safe_host, settings.snoc_smtp_port, timeout=8) as server:
+                    if settings.snoc_smtp_username and settings.snoc_smtp_password:
+                        server.login(settings.snoc_smtp_username, settings.snoc_smtp_password)
+                    server.send_message(msg)
+            else:
+                with smtplib.SMTP(safe_host, settings.snoc_smtp_port, timeout=8) as server:
+                    if settings.snoc_smtp_use_tls:
+                        server.starttls()
+                    if settings.snoc_smtp_username and settings.snoc_smtp_password:
+                        server.login(settings.snoc_smtp_username, settings.snoc_smtp_password)
+                    server.send_message(msg)
+
+            repo.create_notification_log(site_code, f"smtp:{len(recipients)}_rcpt", severity, title, summary, "LIVE", "SENT")
+            return "SENT"
+        except Exception as exc:  # noqa: BLE001
+            repo.create_notification_log(site_code, "smtp:error", severity, title, summary, "LIVE", "FAILED_TO_DLQ")
+            repo.create_dlq_event(
+                event_type="SMTP_EMAIL_NOTIFY",
+                site_code=site_code,
+                target_system="SMTP Relay",
+                payload={"recipients": recipients, "title": title, "severity": severity},
+                error_message=str(exc),
+            )
+            logger.warning("SMTP live delivery failed, queued to DLQ: %s", exc)
+            return "FAILED_TO_DLQ"
+
+
 class ChatOpsNotifierAdapter:
-    """Sends P1/SNOC, SLA Breach, and Allowlist Save notifications to Teams/Slack or notification log."""
+    """Fans out alerts across all configured channels (Teams/Slack + Telegram + SMTP) or logs DRY_RUN."""
 
     @staticmethod
     def notify(
@@ -131,11 +187,17 @@ class ChatOpsNotifierAdapter:
         mode = settings.snoc_execution_mode
         payload = build_chatops_payload(settings.snoc_chatops_format, channel, site_code, severity, title, summary)
 
-        if mode == "LIVE" and settings.snoc_chatops_webhook_url:
+        if mode != "LIVE":
+            repo.create_notification_log(site_code, channel, severity, title, summary, "DRY_RUN", "DRY_RUN_LOGGED")
+            return "DRY_RUN_LOGGED"
+
+        outcomes: list[str] = []
+
+        if settings.snoc_chatops_webhook_url:
             try:
                 _post_json_safe(settings.snoc_chatops_webhook_url, payload)
                 repo.create_notification_log(site_code, channel, severity, title, summary, "LIVE", "SENT")
-                return "SENT"
+                outcomes.append("SENT")
             except Exception as exc:  # noqa: BLE001
                 repo.create_notification_log(site_code, channel, severity, title, summary, "LIVE", "FAILED_TO_DLQ")
                 repo.create_dlq_event(
@@ -146,9 +208,9 @@ class ChatOpsNotifierAdapter:
                     error_message=str(exc),
                 )
                 logger.warning("ChatOps live delivery failed, queued to DLQ: %s", exc)
-                return "FAILED_TO_DLQ"
+                outcomes.append("FAILED_TO_DLQ")
 
-        # Optional Telegram Bot API delivery in LIVE mode
+        # Telegram Bot API fan-out
         tg_conn = repo.find_active_outbound_connector("TELEGRAM", site_code)
         tg_token = settings.snoc_telegram_bot_token.strip()
         tg_chat_id = settings.snoc_telegram_chat_id.strip()
@@ -160,19 +222,28 @@ class ChatOpsNotifierAdapter:
                 tg_chat_id = str((_json.loads(tg_conn.mapping_json) or {}).get("chat_id", "")).strip()
             except Exception:  # noqa: BLE001
                 tg_chat_id = ""
-        if mode == "LIVE" and tg_token and tg_chat_id:
+        if tg_token and tg_chat_id:
             try:
                 tg_url = _validate_connector_url(f"https://api.telegram.org/bot{tg_token}/sendMessage", settings)
                 with httpx.Client(timeout=5.0, verify=_build_httpx_verify(settings)) as client:
                     resp = client.post(tg_url, json={"chat_id": tg_chat_id, "text": f"[{severity}] ({site_code}) {title}\n{summary[:600]}"})
                     resp.raise_for_status()
                 repo.create_notification_log(site_code, f"telegram:{tg_chat_id}", severity, title, summary, "LIVE", "SENT")
-                return "SENT"
+                outcomes.append("SENT")
             except Exception as exc:  # noqa: BLE001
+                repo.create_notification_log(site_code, f"telegram:{tg_chat_id}", severity, title, summary, "LIVE", "FAILED_TO_DLQ")
                 repo.create_dlq_event("TELEGRAM_NOTIFY", site_code, "Telegram Bot API", {"chat_id": tg_chat_id, "title": title}, str(exc))
+                outcomes.append("FAILED_TO_DLQ")
 
-        repo.create_notification_log(site_code, channel, severity, title, summary, "DRY_RUN", "DRY_RUN_LOGGED")
-        return "DRY_RUN_LOGGED"
+        # SMTP Email fan-out
+        smtp_res = EmailSmtpNotifierAdapter.send(db, site_code, severity, title, summary)
+        if smtp_res != "SKIPPED_UNCONFIGURED":
+            outcomes.append(smtp_res)
+
+        if not outcomes:
+            repo.create_notification_log(site_code, channel, severity, title, summary, "LIVE", "DRY_RUN_LOGGED")
+            return "DRY_RUN_LOGGED"
+        return "FAILED_TO_DLQ" if all(o == "FAILED_TO_DLQ" for o in outcomes) else ("PARTIAL_DLQ" if "FAILED_TO_DLQ" in outcomes else "SENT")
 
 
 class FortiGateContainmentAdapter:

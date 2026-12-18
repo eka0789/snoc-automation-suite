@@ -70,6 +70,7 @@ class Settings(BaseSettings):
     snoc_oidc_enabled: bool = Field(default=False)
     snoc_oidc_issuer_url: str = Field(default="")
     snoc_oidc_client_id: str = Field(default="")
+    snoc_oidc_jwks_url: str = Field(default="")
     snoc_oidc_role_claim: str = Field(default="groups")
     snoc_oidc_group_map_json: str = Field(
         default='{"SNOC-Managers":"MANAGER","SNOC-Supervisors":"SUPERVISOR","SNOC-L1":"L1_OPERATOR"}'
@@ -85,10 +86,22 @@ class Settings(BaseSettings):
     snoc_mikrotik_username: str = Field(default="")
     snoc_mikrotik_password: str = Field(default="")
 
-    # v7.0 Advisory AI Triage Copilot (optional BYO-LLM endpoint; deterministic offline fallback default)
+    # v7.0 Advisory AI Triage Copilot & v7.1 Email SMTP Fan-Out
     snoc_copilot_llm_url: str = Field(default="")
     snoc_copilot_llm_api_key: str = Field(default="")
     snoc_copilot_llm_model: str = Field(default="gpt-4o-mini")
+    snoc_smtp_host: str = Field(default="")
+    snoc_smtp_port: int = Field(default=587, ge=1, le=65535)
+    snoc_smtp_use_tls: bool = Field(default=True)
+    snoc_smtp_username: str = Field(default="")
+    snoc_smtp_password: str = Field(default="")
+    snoc_smtp_from_email: str = Field(default="snoc-alerts@transcosmos.local")
+    snoc_smtp_to_emails: str = Field(default="")
+
+    @property
+    def smtp_recipient_list(self) -> List[str]:
+        """Parse comma-separated SMTP escalation recipients cleanly."""
+        return [e.strip() for e in self.snoc_smtp_to_emails.split(",") if e.strip()]
 
     @field_validator("snoc_jwt_secret", "snoc_webhook_hmac_secret")
     @classmethod

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import csv
+import io
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
 from backend.database import get_db
@@ -170,3 +172,97 @@ def delete_escalation_policy(
     )
     db.commit()
     return {"status": "deleted", "id": policy_id}
+
+
+def _csv_safe(value: object) -> str:
+    """Neutralize spreadsheet CSV formula injection (=, +, -, @, tab, CR) before export."""
+    text = "" if value is None else str(value)
+    if text and text[0] in {"=", "+", "-", "@", "\t", "\r"}:
+        return "'" + text
+    return text
+
+
+def _build_csv_response(headers: list[str], rows: list[list[object]], filename: str) -> Response:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(headers)
+    for row in rows:
+        writer.writerow([_csv_safe(cell) for cell in row])
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/export/tickets.csv")
+def export_tickets_csv(
+    site: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    rows = [
+        [
+            t.ticket_code, t.site_code, t.category, t.severity, t.status,
+            t.host, t.client_vlan, t.title, t.event_count, t.asset_owner,
+            t.runbook_ref, t.sla_minutes, t.sla_breached, t.escalation_level, t.created_at.isoformat(),
+        ]
+        for t in SnocRepository(db).list_tickets(site_scope=current_user.site_code, requested_site=site)
+    ]
+    return _build_csv_response(
+        [
+            "ticket_code", "site_code", "category", "severity", "status",
+            "host", "client_vlan", "title", "event_count", "asset_owner",
+            "runbook_ref", "sla_minutes", "sla_breached", "escalation_level", "created_at",
+        ],
+        rows,
+        "snoc-tickets-export.csv",
+    )
+
+
+@router.get("/export/assets.csv")
+def export_assets_csv(
+    site: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    rows = [
+        [
+            a.hostname, a.ip_address, a.site_code, a.client_vlan, a.asset_owner,
+            a.criticality, a.agent_status, a.drift_status, a.backup_last_restore_ok, a.last_heartbeat_at.isoformat(),
+        ]
+        for a in SnocRepository(db).list_assets(site_scope=current_user.site_code, requested_site=site)
+    ]
+    return _build_csv_response(
+        [
+            "hostname", "ip_address", "site_code", "client_vlan", "asset_owner",
+            "criticality", "agent_status", "drift_status", "backup_last_restore_ok", "last_heartbeat_at",
+        ],
+        rows,
+        "snoc-cmdb-assets-export.csv",
+    )
+
+
+@router.get("/export/vulnerabilities.csv")
+def export_vulnerabilities_csv(
+    site: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    rows = [
+        [
+            v.cve_id, v.site_code, v.asset_host, v.scanner_source, v.target_layer,
+            v.package_or_resource, v.severity, v.cvss_score, v.status, v.sla_breached,
+            v.owner_team, v.sla_due_at.isoformat(),
+        ]
+        for v in SnocRepository(db).list_vulnerabilities(site_scope=current_user.site_code, requested_site=site)
+    ]
+    return _build_csv_response(
+        [
+            "cve_id", "site_code", "asset_host", "scanner_source", "target_layer",
+            "package_or_resource", "severity", "cvss_score", "status", "sla_breached",
+            "owner_team", "sla_due_at",
+        ],
+        rows,
+        "snoc-vulnerabilities-export.csv",
+    )

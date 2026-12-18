@@ -1516,6 +1516,7 @@ body.wallboard-mode .kpi-value {
 .svg-charts-stack,
 .topology-wrap {
   width: 100%;
+  min-height: 224px;
   overflow-x: auto;
 }
 

@@ -17,13 +17,13 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from backend.config import get_settings
-from backend.models import SyntheticMonitor, User, utc_now
+from backend.models import Asset, SyntheticMonitor, User, utc_now
 from backend.repositories.snoc_repo import SnocRepository
 from backend.schemas import MonitorCreateIn, MonitorToggleIn, WebhookAlertIn
-from backend.security import enforce_site_access, validate_outbound_url
+from backend.security import enforce_site_access, validate_outbound_host, validate_outbound_url
 
 
-def _validate_monitor_endpoint(target_type: str, target_endpoint: str) -> None:
+def _validate_monitor_endpoint(db: Session, target_type: str, target_endpoint: str) -> None:
     settings = get_settings()
     if target_type == "HTTP":
         validate_outbound_url(
@@ -32,18 +32,20 @@ def _validate_monitor_endpoint(target_type: str, target_endpoint: str) -> None:
             allowed_internal_hosts=settings.allowed_connector_host_set,
         )
     elif target_type in {"TCP", "SSL", "DNS", "ICMP_PING"}:
-        # Format: host:port or hostname
         raw_host = target_endpoint.split("://")[-1].split("/")[0].split(":")[0].strip().lower()
-        if not raw_host or raw_host in {"localhost", "169.254.169.254", "metadata.google.internal"} or raw_host.startswith("127.") or raw_host == "::1":
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Target network probe diblokir oleh kebijakan anti-SSRF",
-            )
         if not re.fullmatch(r"[a-z0-9._-]+", raw_host):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Format host probe network tidak valid",
             )
+        registered_hosts = set()
+        for asset in db.query(Asset).all():
+            registered_hosts.add(asset.hostname.strip().lower())
+            registered_hosts.add(asset.ip_address.strip().lower())
+        validate_outbound_host(
+            raw_host,
+            allowed_internal_hosts=settings.allowed_connector_host_set | registered_hosts,
+        )
 
 
 def create_synthetic_monitor(
@@ -53,7 +55,7 @@ def create_synthetic_monitor(
     request_id: str,
 ) -> SyntheticMonitor:
     enforce_site_access(user, payload.site_code)
-    _validate_monitor_endpoint(payload.target_type, payload.target_endpoint)
+    _validate_monitor_endpoint(db, payload.target_type, payload.target_endpoint)
 
     repo = SnocRepository(db)
     monitor = SyntheticMonitor(

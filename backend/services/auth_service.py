@@ -18,6 +18,7 @@ from backend.security import (
     hash_password,
     hash_token,
     redact_sensitive,
+    validate_outbound_url,
     validate_password_strength,
     verify_password,
     verify_totp_code,
@@ -435,15 +436,40 @@ def exchange_oidc_token(
             detail="Konfigurasi OIDC issuer/client_id belum lengkap",
         )
 
-    try:
-        claims = jwt.decode(
-            id_token,
-            settings.snoc_jwt_secret,
-            algorithms=["HS256"],
-            audience=settings.snoc_oidc_client_id,
-            issuer=settings.snoc_oidc_issuer_url,
-            options={"require": ["email", "exp", "iss", "aud"]},
+    jwks_url_raw = settings.snoc_oidc_jwks_url.strip()
+    if settings.is_production and not jwks_url_raw:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="SNOC_OIDC_JWKS_URL wajib diatur di production untuk verifikasi token RS256",
         )
+
+    try:
+        if jwks_url_raw:
+            safe_jwks_url = validate_outbound_url(
+                jwks_url_raw,
+                allow_http_dev=not settings.is_production,
+                allowed_internal_hosts=settings.allowed_connector_host_set,
+            )
+            signing_key = jwt.PyJWKClient(safe_jwks_url).get_signing_key_from_jwt(id_token)
+            claims = jwt.decode(
+                id_token,
+                signing_key.key,
+                algorithms=["RS256", "ES256"],
+                audience=settings.snoc_oidc_client_id,
+                issuer=settings.snoc_oidc_issuer_url,
+                options={"require": ["email", "exp", "iss", "aud"]},
+            )
+        else:
+            claims = jwt.decode(
+                id_token,
+                settings.snoc_jwt_secret,
+                algorithms=["HS256"],
+                audience=settings.snoc_oidc_client_id,
+                issuer=settings.snoc_oidc_issuer_url,
+                options={"require": ["email", "exp", "iss", "aud"]},
+            )
+    except HTTPException:
+        raise
     except jwt.PyJWTError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=f"Token OIDC tidak valid: {exc}") from exc
 

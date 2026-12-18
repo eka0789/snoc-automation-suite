@@ -2234,6 +2234,269 @@ class SnocAutomationSuiteTests(unittest.TestCase):
             self.assertEqual(metrics_resp.status_code, 200)
             self.assertIn("snoc_monitors_down", metrics_resp.text)
 
+    def test_42_v71_monitor_tcp_ssl_ssrf_and_cmdb_allowlist(self) -> None:
+        with self.TestClient(self.app) as spv:
+            self._login(spv, "supervisor@transcosmos.local")
+
+            # Unlisted private/link-local hosts rejected for TCP & SSL probes (SSRF protection)
+            bad_tcp = spv.post(
+                "/api/v1/monitors",
+                json={
+                    "name": "SSRF Private DB Probe",
+                    "site_code": "SEMARANG",
+                    "target_type": "TCP",
+                    "target_endpoint": "10.99.99.99:5432",
+                    "host": "ssrf-db-private",
+                    "timeout_ms": 2000,
+                },
+            )
+            self.assertEqual(bad_tcp.status_code, 400, bad_tcp.text)
+
+            bad_ssl = spv.post(
+                "/api/v1/monitors",
+                json={
+                    "name": "SSRF Metadata Probe",
+                    "site_code": "SEMARANG",
+                    "target_type": "SSL",
+                    "target_endpoint": "169.254.169.254:443",
+                    "host": "ssrf-metadata",
+                    "timeout_ms": 2000,
+                },
+            )
+            self.assertEqual(bad_ssl.status_code, 400, bad_ssl.text)
+
+            # Registered CMDB asset IP in SEMARANG is dynamically allowlisted
+            assets = spv.get("/api/v1/ops/assets", params={"site": "SEMARANG"}).json()
+            self.assertGreaterEqual(len(assets), 1)
+            cmdb_ip = assets[0]["ip_address"]
+            good_tcp = spv.post(
+                "/api/v1/monitors",
+                json={
+                    "name": "CMDB Registered SSH Probe",
+                    "site_code": "SEMARANG",
+                    "target_type": "TCP",
+                    "target_endpoint": f"{cmdb_ip}:22",
+                    "host": assets[0]["hostname"],
+                    "timeout_ms": 2000,
+                },
+            )
+            self.assertEqual(good_tcp.status_code, 201, good_tcp.text)
+            self.assertEqual(good_tcp.json()["target_type"], "TCP")
+            self.assertEqual(good_tcp.json()["target_endpoint"], f"{cmdb_ip}:22")
+
+    def test_43_v71_csv_exports_site_isolation_and_formula_neutralization(self) -> None:
+        with self.TestClient(self.app) as anon, self.TestClient(self.app) as spv, self.TestClient(self.app) as hq:
+            for ep in ("/api/v1/export/tickets.csv", "/api/v1/export/assets.csv", "/api/v1/export/vulnerabilities.csv"):
+                self.assertEqual(anon.get(ep).status_code, 401)
+
+            self._login(spv, "supervisor@transcosmos.local")
+            self._login(hq, "hq.operator@transcosmos.local")
+
+            formula_title = "=cmd|' /C calc'!A0"
+            payload = {
+                "external_id": f"CSV-FORMULA-{int(time.time())}",
+                "source_type": "NOC",
+                "source_tool": "Zabbix",
+                "site_code": "SEMARANG",
+                "host": "smg-app-01",
+                "rule_id": f"CSV-INJ-{int(time.time())}",
+                "rule_level": 10,
+                "title": formula_title,
+                "raw_summary": "Formula injection regression test",
+            }
+            raw_body = json.dumps(payload).encode("utf-8")
+            sig = self.compute_hmac(raw_body, TEST_HMAC_SECRET)
+            ing = spv.post(
+                "/api/v1/ingest/alert",
+                content=raw_body,
+                headers={"Content-Type": "application/json", "X-Webhook-Signature": sig},
+            )
+            self.assertEqual(ing.status_code, 202, ing.text)
+
+            t_csv = spv.get("/api/v1/export/tickets.csv")
+            self.assertEqual(t_csv.status_code, 200)
+            self.assertIn("text/csv", t_csv.headers.get("content-type", ""))
+            self.assertIn("'=cmd|", t_csv.text)
+            self.assertNotIn(",=cmd|", t_csv.text)
+
+            # Site isolation: HQ operator cannot see SEMARANG rows in CSV export
+            hq_csv = hq.get("/api/v1/export/tickets.csv", params={"site": "SEMARANG"})
+            self.assertEqual(hq_csv.status_code, 200)
+            self.assertNotIn("'=cmd|", hq_csv.text)
+            self.assertNotIn(",SEMARANG,", hq_csv.text)
+
+            a_csv = spv.get("/api/v1/export/assets.csv")
+            v_csv = spv.get("/api/v1/export/vulnerabilities.csv")
+            self.assertEqual(a_csv.status_code, 200)
+            self.assertEqual(v_csv.status_code, 200)
+            self.assertIn("hostname,ip_address,site_code", a_csv.text)
+            self.assertIn("cve_id,site_code,asset_host", v_csv.text)
+
+    def test_44_v71_smtp_fanout_dry_run_and_live_dlq_handling(self) -> None:
+        from unittest.mock import MagicMock, patch
+        from backend.adapters.connectors import ChatOpsNotifierAdapter
+        from backend.database import SessionLocal
+        from backend.models import DeadLetterEvent, NotificationLog
+
+        env_keys = (
+            "SNOC_EXECUTION_MODE",
+            "SNOC_CHATOPS_WEBHOOK_URL",
+            "SNOC_SMTP_HOST",
+            "SNOC_SMTP_PORT",
+            "SNOC_SMTP_USE_TLS",
+            "SNOC_SMTP_TO_EMAILS",
+            "SNOC_ALLOWED_CONNECTOR_HOSTS",
+        )
+        prev = {k: os.environ.get(k) for k in env_keys}
+        try:
+            os.environ["SNOC_EXECUTION_MODE"] = "LIVE"
+            os.environ["SNOC_CHATOPS_WEBHOOK_URL"] = "https://hooks.example.test/snoc"
+            os.environ["SNOC_SMTP_HOST"] = "smtp.example.test"
+            os.environ["SNOC_SMTP_PORT"] = "587"
+            os.environ["SNOC_SMTP_USE_TLS"] = "true"
+            os.environ["SNOC_SMTP_TO_EMAILS"] = "noc@example.test,soc@example.test"
+            os.environ["SNOC_ALLOWED_CONNECTOR_HOSTS"] = "hooks.example.test,smtp.example.test"
+            self.get_settings.cache_clear()
+
+            mock_resp = MagicMock()
+            mock_resp.raise_for_status.return_value = None
+            mock_http = MagicMock()
+            mock_http.__enter__.return_value = mock_http
+            mock_http.post.return_value = mock_resp
+
+            mock_smtp = MagicMock()
+            mock_smtp.__enter__.return_value = mock_smtp
+
+            db = SessionLocal()
+            try:
+                before_logs = db.query(NotificationLog).count()
+                with (
+                    patch("backend.adapters.connectors.httpx.Client", return_value=mock_http),
+                    patch("backend.adapters.connectors.smtplib.SMTP", return_value=mock_smtp),
+                ):
+                    status_ok = ChatOpsNotifierAdapter.notify(
+                        db,
+                        site_code="SEMARANG",
+                        severity="HIGH",
+                        title="v71 Multi-Channel Fan-Out Test",
+                        summary="Verify Teams webhook + SMTP relay fan-out",
+                    )
+                    db.commit()
+                self.assertEqual(status_ok, "SENT")
+                self.assertEqual(db.query(NotificationLog).count(), before_logs + 2)
+                latest_channels = {
+                    row.channel: row.status
+                    for row in db.query(NotificationLog).order_by(NotificationLog.id.desc()).limit(2).all()
+                }
+                self.assertEqual(latest_channels.get("#snoc-war-room"), "SENT")
+                self.assertEqual(latest_channels.get("smtp:2_rcpt"), "SENT")
+                mock_smtp.starttls.assert_called_once()
+                mock_smtp.send_message.assert_called_once()
+
+                # When SMTP raises, failure is logged and recorded in DLQ
+                before_dlq = db.query(DeadLetterEvent).count()
+                with (
+                    patch("backend.adapters.connectors.httpx.Client", return_value=mock_http),
+                    patch("backend.adapters.connectors.smtplib.SMTP", side_effect=OSError("SMTP unreachable")),
+                ):
+                    status_partial = ChatOpsNotifierAdapter.notify(
+                        db,
+                        site_code="SEMARANG",
+                        severity="CRITICAL",
+                        title="v71 SMTP Failure DLQ Test",
+                        summary="Verify SMTP failure isolation into DLQ",
+                    )
+                    db.commit()
+                self.assertEqual(status_partial, "PARTIAL_DLQ")
+                self.assertEqual(db.query(DeadLetterEvent).count(), before_dlq + 1)
+            finally:
+                db.close()
+        finally:
+            for k, val in prev.items():
+                if val is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = val
+            self.get_settings.cache_clear()
+
+    def test_45_v71_oidc_production_requires_jwks_and_rs256_path(self) -> None:
+        from datetime import datetime, timezone
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock, patch
+        import jwt as pyjwt
+        from cryptography.hazmat.primitives.asymmetric import rsa
+
+        env_keys = (
+            "SNOC_APP_ENV",
+            "SNOC_OIDC_ENABLED",
+            "SNOC_OIDC_ISSUER_URL",
+            "SNOC_OIDC_CLIENT_ID",
+            "SNOC_OIDC_JWKS_URL",
+            "SNOC_ALLOWED_CONNECTOR_HOSTS",
+        )
+        prev = {k: os.environ.get(k) for k in env_keys}
+        try:
+            os.environ["SNOC_APP_ENV"] = "production"
+            os.environ["SNOC_OIDC_ENABLED"] = "true"
+            os.environ["SNOC_OIDC_ISSUER_URL"] = "https://idp.example.test"
+            os.environ["SNOC_OIDC_CLIENT_ID"] = "snoc-flow-prod"
+            os.environ["SNOC_OIDC_JWKS_URL"] = ""
+            os.environ["SNOC_ALLOWED_CONNECTOR_HOSTS"] = "idp.example.test"
+            self.get_settings.cache_clear()
+
+            hs_tok = pyjwt.encode(
+                {
+                    "email": "prod.sso@transcosmos.local",
+                    "name": "Prod SSO",
+                    "groups": ["SNOC-Supervisors"],
+                    "site_code": "SEMARANG",
+                    "iss": "https://idp.example.test",
+                    "aud": "snoc-flow-prod",
+                    "exp": int(datetime.now(timezone.utc).timestamp()) + 300,
+                },
+                os.environ["SNOC_JWT_SECRET"],
+                algorithm="HS256",
+            )
+            with self.TestClient(self.app) as anon:
+                fail_resp = anon.post("/api/v1/auth/oidc/exchange", json={"id_token": hs_tok})
+                self.assertEqual(fail_resp.status_code, 503, fail_resp.text)
+
+                # Configure JWKS URL -> RS256 signed JWT authenticates cleanly
+                os.environ["SNOC_OIDC_JWKS_URL"] = "https://idp.example.test/.well-known/jwks.json"
+                self.get_settings.cache_clear()
+
+                priv_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+                rs_tok = pyjwt.encode(
+                    {
+                        "email": "prod.sso@transcosmos.local",
+                        "name": "Prod SSO RS256",
+                        "groups": ["SNOC-Supervisors"],
+                        "site_code": "SEMARANG",
+                        "iss": "https://idp.example.test",
+                        "aud": "snoc-flow-prod",
+                        "exp": int(datetime.now(timezone.utc).timestamp()) + 300,
+                    },
+                    priv_key,
+                    algorithm="RS256",
+                    headers={"kid": "test-rsa-key-1"},
+                )
+
+                mock_jwk_client = MagicMock()
+                mock_jwk_client.get_signing_key_from_jwt.return_value = SimpleNamespace(key=priv_key.public_key())
+                with patch("jwt.PyJWKClient", return_value=mock_jwk_client) as jwk_cls:
+                    ok_resp = anon.post("/api/v1/auth/oidc/exchange", json={"id_token": rs_tok})
+                    self.assertEqual(ok_resp.status_code, 200, ok_resp.text)
+                    self.assertEqual(ok_resp.json()["user"]["role"], "SUPERVISOR")
+                    jwk_cls.assert_called_once()
+                    mock_jwk_client.get_signing_key_from_jwt.assert_called_once_with(rs_tok)
+        finally:
+            for k, val in prev.items():
+                if val is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = val
+            self.get_settings.cache_clear()
+
 
 if __name__ == "__main__":
     unittest.main()

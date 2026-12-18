@@ -1792,6 +1792,23 @@
     el("password-modal").classList.add("hidden");
   }
 
+  function openMfaModal() {
+    const enabled = Boolean(state.user && state.user.mfa_enabled);
+    const badge = el("mfa-status-badge");
+    badge.textContent = enabled ? "MFA ON" : "MFA OFF";
+    badge.className = enabled ? "badge badge-success" : "badge badge-warn";
+    el("mfa-secret-box").classList.add("hidden");
+    el("mfa-enable-form").reset();
+    el("mfa-disable-form").reset();
+    el("mfa-modal-backdrop").classList.remove("hidden");
+    el("mfa-modal").classList.remove("hidden");
+  }
+
+  function closeMfaModal() {
+    el("mfa-modal-backdrop").classList.add("hidden");
+    el("mfa-modal").classList.add("hidden");
+  }
+
   async function initSession() {
     if (window.SnocI18n) window.SnocI18n.applyTranslations();
     const savedTheme = localStorage.getItem("snoc_theme") || "light";
@@ -1878,6 +1895,60 @@
     el("password-modal-close").addEventListener("click", closePasswordModal);
     el("password-modal-cancel").addEventListener("click", closePasswordModal);
     el("password-modal-backdrop").addEventListener("click", closePasswordModal);
+
+    el("mfa-modal-open-btn").addEventListener("click", openMfaModal);
+    el("mfa-modal-close").addEventListener("click", closeMfaModal);
+    el("mfa-modal-backdrop").addEventListener("click", closeMfaModal);
+    el("mfa-setup-btn").addEventListener("click", async () => {
+      try {
+        const res = await apiFetch("/api/v1/auth/mfa/setup", { method: "POST" });
+        el("mfa-secret-code").textContent = `Secret: ${res.secret}`;
+        el("mfa-uri-box").textContent = res.otpauth_uri;
+        el("mfa-secret-box").classList.remove("hidden");
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+    el("mfa-enable-form").addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      try {
+        const updated = await apiFetch("/api/v1/auth/mfa/enable", {
+          method: "POST",
+          body: JSON.stringify({ totp_code: el("mfa-code-input").value.trim() }),
+        });
+        state.user = updated;
+        openMfaModal();
+        showToast("MFA (2FA) enabled.");
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+    el("mfa-disable-form").addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      try {
+        const updated = await apiFetch("/api/v1/auth/mfa/disable", {
+          method: "POST",
+          body: JSON.stringify({ current_password: el("mfa-disable-pw").value }),
+        });
+        state.user = updated;
+        openMfaModal();
+        showToast("MFA (2FA) disabled.");
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("export-tickets-csv-btn").addEventListener("click", () => {
+      window.location.href = `/api/v1/export/tickets.csv${siteQueryParam()}`;
+    });
+    el("export-assets-csv-btn").addEventListener("click", () => {
+      window.location.href = `/api/v1/export/assets.csv${siteQueryParam()}`;
+    });
+    el("export-vulns-csv-btn").addEventListener("click", () => {
+      window.location.href = `/api/v1/export/vulnerabilities.csv${siteQueryParam()}`;
+    });
 
     el("change-password-form").addEventListener("submit", async (evt) => {
       evt.preventDefault();
@@ -2459,6 +2530,7 @@
       if (evt.key === "Escape") {
         document.body.classList.remove("wallboard-mode");
         if (!el("password-modal").classList.contains("hidden")) closePasswordModal();
+        if (!el("mfa-modal").classList.contains("hidden")) closeMfaModal();
         if (!el("ticket-drawer").classList.contains("hidden")) closeTicketDrawer();
         closeMobileNav();
       }

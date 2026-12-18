@@ -2,7 +2,7 @@
 
 **Unified Network Operations Center (NOC), Security Operations Center (SOC), ITIL Governance, AI Advisory Copilot & Multi-Cloud Orchestration Platform**
 
-`SNOC-Flow` (`v7.0`) transforms fragmented, manual multi-site IT operations into an automated, audit-ready **24/7 Security & Network Operations Center (SNOC)**. Engineered for enterprise BPO and managed service environments, it merges telemetry ingestion, 10-minute alert deduplication, cross-domain NOC+SOC correlation, human-in-the-loop containment guardrails, real-time SVG analytics & CMDB blast-radius topology, live YAML playbook editing + dry-run testing, advisory AI triage synthesis, time-based escalation chains, user/session/OIDC governance, and a Universal Connector Hub into one production-hardened FastAPI + PostgreSQL/SQLite + Vanilla JS command center — featuring instant **Bilingual Indonesian (`ID`) & English (`EN`)** switching.
+`SNOC-Flow` (`v7.1`) transforms fragmented, manual multi-site IT operations into an automated, audit-ready **24/7 Security & Network Operations Center (SNOC)**. Engineered for enterprise BPO and managed service environments, it merges telemetry ingestion, 10-minute alert deduplication, cross-domain NOC+SOC correlation, human-in-the-loop containment guardrails, real-time SVG analytics & CMDB blast-radius topology, live YAML playbook editing + dry-run testing, advisory AI triage synthesis, time-based escalation chains, multi-channel Teams/Telegram/SMTP fan-out, self-service TOTP MFA, formula-safe CSV exports, user/session/JWKS OIDC governance, and a Universal Connector Hub into one production-hardened FastAPI + PostgreSQL/SQLite + Vanilla JS command center — featuring instant **Bilingual Indonesian (`ID`) & English (`EN`)** switching.
 
 ---
 
@@ -130,7 +130,7 @@ High-contrast dark-mode layout designed for continuous NOC/SOC large-screen oper
 
 ---
 
-## Core Feature Matrix (`v1.0` to `v7.0`)
+## Core Feature Matrix (`v1.0` to `v7.1`)
 
 - **v1.0–v2.0 SNOC Core & Guardrails**: Multi-site RBAC (`L1_OPERATOR`, `SUPERVISOR`, `MANAGER`), 10-minute alert deduplication, cross-domain NOC+SOC correlation, protected NAT/DC allowlist, TTL-bounded containment approvals, 1-click rollback, Dead Letter Queue (DLQ), SLA/OLA escalation, Ops Drift & Silent Agent Watchdog, and 5-point Shift Handovers.
 - **v3.0 AIOps & Hardening**: Declarative YAML playbook engine (`workflows/snoc_playbooks.yml`), maintenance mute windows, Threat Intel + NOC diagnostics enrichment, SHA-256 hash-chained Append-Only RCA Decision Ledger, Redis distributed locking (`backend/distributed.py`), Alembic migrations (`migrations/`), Prometheus `/metrics`, and Docker/Nginx TLS configs.
@@ -142,6 +142,13 @@ High-contrast dark-mode layout designed for continuous NOC/SOC large-screen oper
   - **Live YAML Playbook Editor & Dry-Run Engine**: Manager-only schema-validated save (`PUT /api/v1/workflows`) with audit logging + Supervisor/Manager dry-run testing (`POST /api/v1/workflows/dry-run`).
   - **Advisory AI Triage Copilot**: Evidence-grounded triage synthesis (`POST /api/v1/tickets/{id}/copilot-triage`) combining alerts, Change Log, Threat Intel, and 5-Whys Ledger (offline deterministic synthesizer by default + optional BYO-LLM; strictly advisory).
   - **Tiered Escalation Chains & User/Session/OIDC Admin**: Configurable `EscalationPolicy` thresholds (`Tier 1 -> Tier 2 -> Tier 3`), Manager session inspection & forced token revocation (`/api/v1/auth/sessions`, `/revoke-sessions`), fail-closed OIDC token exchange (`/api/v1/auth/oidc/exchange`), and ready-to-import Prometheus/Grafana configs (`deploy/monitoring/`).
+- **v7.1 Security Hardening, Multi-Channel & Self-Service Governance**:
+  - **Asymmetric OIDC JWKS Verification (`RS256` / `ES256`)**: Validates production OIDC `id_token` signatures via `SNOC_OIDC_JWKS_URL` (`jwt.PyJWKClient`), failing closed (`503`) if `SNOC_OIDC_JWKS_URL` is unconfigured in `SNOC_APP_ENV=production`.
+  - **TCP / SSL / DNS / ICMP Probe Anti-SSRF Guard**: Enforces `validate_outbound_host()` on synthetic monitor targets against private/link-local/metadata IP ranges while dynamically allowlisting registered site CMDB assets and `SNOC_ALLOWED_CONNECTOR_HOSTS`.
+  - **PostgreSQL WORM Triggers & Legacy SQLite Compatibility**: Alembic revision `20261218_0007` installs PostgreSQL `BEFORE UPDATE OR DELETE` immutability triggers on `audit_logs` and `decision_ledger_entries`, alongside safe additive `escalation_level` fallback for legacy SQLite files.
+  - **Multi-Channel LIVE Fan-Out (Teams/Slack + Telegram + Email SMTP)**: `ChatOpsNotifierAdapter.notify()` fans out `LIVE` alerts across Teams/Slack webhooks, Telegram Bot API, and STARTTLS/SSL SMTP (`EmailSmtpNotifierAdapter`) with per-channel delivery logging and isolated `PARTIAL_DLQ` / `FAILED_TO_DLQ` Dead Letter Queue recording.
+  - **Self-Service TOTP MFA (`2FA`) Sidebar Modal**: Authenticated users can generate `otpauth://` provisioning URIs, verify codes to enable 2FA, or disable 2FA directly from the sidebar (`#mfa-modal-open-btn`).
+  - **Formula-Safe CSV Exports & Zero-CLS Layout**: Site-scoped `/api/v1/export/tickets.csv`, `/api/v1/export/assets.csv`, and `/api/v1/export/vulnerabilities.csv` endpoints with spreadsheet formula neutralization (`=`, `+`, `-`, `@`, tab, CR), plus `min-height: 224px` container reservations keeping authenticated cold-load CLS at `0.02669` desktop and `0.00074` mobile.
 
 ---
 
@@ -218,23 +225,23 @@ SNOC-Flow ships ready-to-adapt deployment manifests, observability packs, and ed
 
 ## Security Architecture (OWASP Top 10 Baseline)
 
-1. **Session & Auth Hardening**: `bcrypt` password hashing, signed `HttpOnly` + `SameSite` session cookies (`Secure` enforced in production), refresh token rotation with reuse detection, active session inspection/forced revocation, login rate limiting, and optional RFC 6238 TOTP MFA & fail-closed OIDC SSO.
-2. **Server-Side RBAC & Anti-IDOR**: Every endpoint enforces role permissions (`L1_OPERATOR`, `SUPERVISOR`, `MANAGER`) and strict tenant/site scoping (`SEMARANG` vs `HQ_JAKARTA` vs `ALL`) purely from verified server session claims.
-3. **Anti-SSRF & Allowlist Validation**: All outbound webhooks, ITSM tools, firewall/cloud connectors, and BYO-LLM endpoints validate against private/link-local/metadata IP blocks unless explicitly permitted in `SNOC_ALLOWED_CONNECTOR_HOSTS`.
+1. **Session & Auth Hardening**: `bcrypt` password hashing, signed `HttpOnly` + `SameSite` session cookies (`Secure` enforced in production), refresh token rotation with reuse detection, active session inspection/forced revocation, login rate limiting, self-service RFC 6238 TOTP MFA, and fail-closed `RS256`/`ES256` JWKS OIDC SSO.
+2. **Server-Side RBAC & Anti-IDOR**: Every endpoint and CSV export enforces role permissions (`L1_OPERATOR`, `SUPERVISOR`, `MANAGER`) and strict tenant/site scoping (`SEMARANG` vs `HQ_JAKARTA` vs `ALL`) purely from verified server session claims.
+3. **Anti-SSRF & Allowlist Validation**: All outbound webhooks, ITSM tools, SMTP relays, firewall/cloud connectors, synthetic probes (`HTTP`, `TCP`, `SSL`, `DNS`, `ICMP_PING`), and BYO-LLM endpoints validate against private/link-local/metadata IP blocks unless explicitly permitted via CMDB assets or `SNOC_ALLOWED_CONNECTOR_HOSTS`.
 4. **CSRF & Anti-Replay Webhook Security**: Double-submit `X-CSRF-Token` validation on state-changing browser calls; HMAC-SHA256 signatures + timestamp skew enforcement (or scoped Service API Keys) on external ingestors.
-5. **Cryptographic Secret Storage & Audit Integrity**: Connector credentials are encrypted at rest with Fernet (`SNOC_CONNECTOR_ENC_KEY`); every critical action writes to an append-only audit log and 5-Whys ledger chained via SHA-256 (`entry_hash`) and exportable as signed WORM `.jsonl` archives.
+5. **Cryptographic Secret Storage & WORM Audit Integrity**: Connector credentials are encrypted at rest with Fernet (`SNOC_CONNECTOR_ENC_KEY`); every critical action writes to an append-only audit log and 5-Whys ledger chained via SHA-256 (`entry_hash`), protected by PostgreSQL/SQLite `BEFORE UPDATE OR DELETE` immutability triggers, and exportable as signed WORM `.jsonl` archives.
 
 ---
 
 ## Verification & Quality Checks
 
-The repository includes an automated 41-test integration/security/UI suite, Alembic migration round-trip validation, CLI backup/restore checks, load testing, and a CI pipeline (`.github/workflows/ci.yml`) running both SQLite and **PostgreSQL 16 + Redis 7**:
+The repository includes an automated 45-test integration/security/UI suite, Alembic migration round-trip validation, CLI backup/restore checks, load testing, and a CI pipeline (`.github/workflows/ci.yml`) running both SQLite and **PostgreSQL 16 + Redis 7**:
 
 ```bash
-# 1. Run full 41-test backend, security, v7.0 & i18n suite
+# 1. Run full 45-test backend, security, v7.1 & i18n suite
 python -m unittest discover -s tests -v
 
-# 2. Verify Alembic up/down migrations round-trip (0001 -> 20261218_0006)
+# 2. Verify Alembic up/down migrations round-trip (0001 -> 20261218_0007)
 python -m alembic downgrade base && python -m alembic upgrade head
 
 # 3. Validate frontend JavaScript syntax (Node.js)
@@ -262,7 +269,7 @@ snoc-automation-suite/
 │   ├── snoc_collector.py           # Lightweight remote-site Syslog / SNMP collector
 │   └── wazuh_glpi_connector.py     # Standalone Wazuh -> GLPI bridge utility
 ├── backend/
-│   ├── main.py                     # FastAPI v7.0 entrypoint, security headers, /metrics, SSE
+│   ├── main.py                     # FastAPI v7.1 entrypoint, security headers, /metrics, SSE
 │   ├── config.py                   # Pydantic Settings & fail-fast validation
 │   ├── models.py                   # SQLAlchemy ORM models (+ EscalationPolicy & v7 fields)
 │   ├── schemas.py                  # Strict Pydantic v2 validators (extra='forbid')
@@ -278,15 +285,15 @@ snoc-automation-suite/
 │   ├── monitoring/                 # Prometheus alerts YAML & Grafana telemetry dashboard JSON
 │   ├── nginx/snoc-flow.conf        # Hardened TLS reverse-proxy config
 │   └── terraform/                  # Baseline Terraform infrastructure modules
-├── docs/screenshots/               # Verified 1440x900 bilingual & v7.0 UI showcase screenshots
+├── docs/screenshots/               # Verified 1440x900 bilingual & v7.1 UI showcase screenshots
 ├── frontend/
 │   ├── index.html                  # CSP-safe Command Center UI shell & zero-CLS boot loader
 │   ├── css/styles.css              # Light, dark wallboard & mobile-responsive styling
 │   └── js/
 │       ├── i18n.js                 # ID/EN bilingual dictionary & live DOM translator
 │       └── app.js                  # Dashboard state, pure-SVG charts/topology, SSE & controls
-├── migrations/                     # Alembic schema versions (0001 -> 20261218_0006)
-├── tests/test_snoc_suite.py        # 41 automated integration, RBAC, security & UI tests
+├── migrations/                     # Alembic schema versions (0001 -> 20261218_0007)
+├── tests/test_snoc_suite.py        # 45 automated integration, RBAC, security & UI tests
 ├── workflows/snoc_playbooks.yml    # Git-auditable & UI-editable SOAR/NOC rules
 ├── docker-compose.prod.yml
 ├── Dockerfile

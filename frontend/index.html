@@ -203,6 +203,9 @@
           <button id="change-pass-open-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="btn_change_pass">
             Ganti Sandi
           </button>
+          <button id="mfa-modal-open-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="btn_mfa_setup">
+            MFA (2FA)
+          </button>
           <button id="theme-toggle-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="theme_dark">
             Mode Gelap
           </button>
@@ -558,6 +561,7 @@
                   <option value="NOC">NOC</option>
                   <option value="SOC">SOC</option>
                 </select>
+                <button id="export-tickets-csv-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="btn_export_csv">Export CSV</button>
               </div>
             </div>
 
@@ -737,8 +741,9 @@
         <!-- TAB 4: OPS HEALTH, DRIFT & SHIFT HANDOVER -->
         <section id="tab-ops" class="tab-panel hidden">
           <div class="card">
-            <div class="card-header">
+            <div class="card-header card-header-split">
               <h3 data-i18n="ops_cmdb_title">Inventaris Aset CMDB, Kesehatan Agen &amp; Hardening Drift</h3>
+              <button id="export-assets-csv-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="btn_export_csv">Export CSV</button>
             </div>
             <div class="table-wrap">
               <table class="data-table">
@@ -1030,9 +1035,12 @@
           </div>
 
           <div class="card">
-            <div class="card-header">
-              <h3 data-i18n="fs_vuln_title">Vulnerability Management (Trivy Container, Wazuh VM, Checkov IaC)</h3>
-              <p class="section-desc" data-i18n="fs_vuln_desc">Target SLA Patching: Critical 3 hari &bull; High 7 hari &bull; Medium 30 hari. Risk Acceptance khusus Manager.</p>
+            <div class="card-header card-header-split">
+              <div>
+                <h3 data-i18n="fs_vuln_title">Vulnerability Management (Trivy Container, Wazuh VM, Checkov IaC)</h3>
+                <p class="section-desc" data-i18n="fs_vuln_desc">Target SLA Patching: Critical 3 hari &bull; High 7 hari &bull; Medium 30 hari. Risk Acceptance khusus Manager.</p>
+              </div>
+              <button id="export-vulns-csv-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="btn_export_csv">Export CSV</button>
             </div>
             <div class="table-wrap">
               <table class="data-table">
@@ -1581,6 +1589,46 @@ Remote Site Collector CLI (Cabang di balik NAT):
         <button id="password-modal-cancel" type="button" class="btn btn-secondary btn-sm" data-i18n="pw_cancel">Batal</button>
         <button id="password-modal-submit" type="submit" class="btn btn-primary btn-sm" data-i18n="pw_save">Simpan Kata Sandi</button>
       </div>
+    </form>
+  </div>
+
+  <!-- Self-Service TOTP MFA Modal (CSP-safe) -->
+  <div id="mfa-modal-backdrop" class="backdrop hidden" aria-hidden="true"></div>
+  <div
+    id="mfa-modal"
+    class="modal-dialog hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="mfa-modal-title"
+  >
+    <div class="modal-header">
+      <h3 id="mfa-modal-title" data-i18n="mfa_modal_title">Pengaturan MFA (TOTP Authenticator)</h3>
+      <button id="mfa-modal-close" type="button" class="icon-btn" aria-label="Tutup modal MFA">&times;</button>
+    </div>
+    <p class="section-desc" data-i18n="mfa_modal_desc">
+      Tambahkan lapisan 2FA memakai Google Authenticator atau Microsoft Authenticator.
+    </p>
+    <div class="handover-head">
+      <span id="mfa-status-badge" class="badge badge-warn">MFA OFF</span>
+      <button id="mfa-setup-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="mfa_gen_btn">Buat Secret TOTP</button>
+    </div>
+    <div id="mfa-secret-box" class="card card-inset hidden">
+      <strong id="mfa-secret-code" class="tabular"></strong>
+      <span id="mfa-uri-box" class="cell-sub"></span>
+    </div>
+    <form id="mfa-enable-form" class="stack-sm">
+      <div class="form-group">
+        <label for="mfa-code-input" data-i18n="mfa_code_lbl">Konfirmasi 6 Digit OTP</label>
+        <input id="mfa-code-input" type="text" maxlength="8" required class="text-input" data-i18n-placeholder="mfa_code_ph" placeholder="123456">
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm" data-i18n="mfa_enable_btn">Aktifkan MFA</button>
+    </form>
+    <form id="mfa-disable-form" class="stack-sm">
+      <div class="form-group">
+        <label for="mfa-disable-pw" data-i18n="mfa_disable_lbl">Kata Sandi (untuk Nonaktifkan MFA)</label>
+        <input id="mfa-disable-pw" type="password" autocomplete="current-password" required class="text-input">
+      </div>
+      <button type="submit" class="btn btn-danger-outline btn-sm" data-i18n="mfa_disable_btn">Nonaktifkan MFA</button>
     </form>
   </div>
 

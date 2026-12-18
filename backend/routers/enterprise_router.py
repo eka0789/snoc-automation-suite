@@ -335,6 +335,7 @@ def get_sso_provider_metadata() -> dict:
     settings = get_settings()
     return {
         "oidc_enabled": settings.snoc_oidc_enabled,
+        "oidc_jwks_configured": bool(settings.snoc_oidc_jwks_url.strip()),
         "issuer_url": settings.snoc_oidc_issuer_url if settings.snoc_oidc_enabled else "",
         "role_claim": settings.snoc_oidc_role_claim,
         "group_role_mapping": settings.oidc_group_map,

@@ -231,6 +231,54 @@ def _is_forbidden_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> b
     return ip_obj.is_private or _is_always_forbidden_ip(ip_obj)
 
 
+def validate_outbound_host(
+    raw_host: str,
+    allowed_internal_hosts: set[str] | None = None,
+) -> str:
+    """Validate raw hostname or IP against SSRF blocks (loopback/metadata/private unless allowlisted)."""
+    host = raw_host.strip().lower()
+    if not host or host in {"localhost", "metadata.google.internal", "169.254.169.254"} or host.endswith(".internal"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Target host eksternal diblokir oleh kebijakan anti-SSRF",
+        )
+
+    allowset = {h.strip().lower() for h in (allowed_internal_hosts or set()) if h.strip()}
+    is_explicit_internal = host in allowset
+
+    try:
+        ip_literal = ipaddress.ip_address(host)
+        if _is_always_forbidden_ip(ip_literal):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Alamat loopback/metadata/link-local selalu diblokir (anti-SSRF)",
+            )
+        if ip_literal.is_private and not is_explicit_internal:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Alamat IP privat diblokir (anti-SSRF; tambahkan ke SNOC_ALLOWED_CONNECTOR_HOSTS jika appliance resmi)",
+            )
+    except ValueError:
+        try:
+            infos = socket.getaddrinfo(host, None)
+            for info in infos:
+                resolved_ip = ipaddress.ip_address(info[4][0])
+                if _is_always_forbidden_ip(resolved_ip):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Resolusi DNS mengarah ke loopback/metadata (anti-SSRF)",
+                    )
+                if resolved_ip.is_private and not is_explicit_internal:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Resolusi DNS mengarah ke jaringan internal (anti-SSRF)",
+                    )
+        except OSError:
+            pass
+
+    return host
+
+
 def validate_outbound_url(
     url: str,
     allow_http_dev: bool = False,
@@ -242,31 +290,7 @@ def validate_outbound_url(
     if parsed.scheme.lower() not in allowed_schemes or not parsed.hostname:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="URL eksternal tidak valid atau tidak aman")
 
-    host = parsed.hostname.lower()
-    if host in {"localhost", "metadata.google.internal", "169.254.169.254"} or host.endswith(".internal"):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Target host eksternal diblokir oleh kebijakan anti-SSRF")
-
-    allowset = {h.strip().lower() for h in (allowed_internal_hosts or set()) if h.strip()}
-    is_explicit_internal = host in allowset
-
-    try:
-        ip_literal = ipaddress.ip_address(host)
-        if _is_always_forbidden_ip(ip_literal):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Alamat loopback/metadata/link-local selalu diblokir (anti-SSRF)")
-        if ip_literal.is_private and not is_explicit_internal:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Alamat IP privat diblokir (anti-SSRF; tambahkan ke SNOC_ALLOWED_CONNECTOR_HOSTS jika appliance resmi)")
-    except ValueError:
-        try:
-            infos = socket.getaddrinfo(host, None)
-            for info in infos:
-                resolved_ip = ipaddress.ip_address(info[4][0])
-                if _is_always_forbidden_ip(resolved_ip):
-                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Resolusi DNS mengarah ke loopback/metadata (anti-SSRF)")
-                if resolved_ip.is_private and not is_explicit_internal:
-                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Resolusi DNS mengarah ke jaringan internal (anti-SSRF)")
-        except OSError:
-            pass
-
+    validate_outbound_host(parsed.hostname, allowed_internal_hosts=allowed_internal_hosts)
     return url.strip()
 
 
