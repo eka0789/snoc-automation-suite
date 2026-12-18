@@ -18,6 +18,7 @@ from backend.models import (
     ConnectorEndpoint,
     DeadLetterEvent,
     DecisionLedgerEntry,
+    EscalationPolicy,
     GuardrailAction,
     MaintenanceWindow,
     NotificationLog,
@@ -497,6 +498,44 @@ class SnocRepository:
         )
         return self.db.scalar(stmt)
 
+    # --- v7.0 Escalation Policies & Active Sessions ---
+    def list_escalation_policies(self, site_scope: str = "ALL") -> list[EscalationPolicy]:
+        stmt = select(EscalationPolicy).order_by(EscalationPolicy.severity.asc(), EscalationPolicy.id.asc())
+        if site_scope != "ALL":
+            stmt = stmt.where(EscalationPolicy.site_code.in_([site_scope, "ALL"]))
+        return list(self.db.scalars(stmt).all())
+
+    def get_escalation_policy_by_id(self, policy_id: int) -> Optional[EscalationPolicy]:
+        return self.db.get(EscalationPolicy, policy_id)
+
+    def find_matching_escalation_policy(self, site_code: str, severity: str) -> Optional[EscalationPolicy]:
+        policies = list(
+            self.db.scalars(
+                select(EscalationPolicy).where(
+                    EscalationPolicy.is_enabled.is_(True),
+                    EscalationPolicy.severity == severity,
+                    EscalationPolicy.site_code.in_([site_code, "ALL"]),
+                )
+            ).all()
+        )
+        exact = [p for p in policies if p.site_code == site_code]
+        return exact[0] if exact else (policies[0] if policies else None)
+
+    def list_open_tickets(self) -> list[Ticket]:
+        return list(
+            self.db.scalars(select(Ticket).where(Ticket.status == "OPEN").order_by(Ticket.created_at.asc())).all()
+        )
+
+    def list_active_refresh_sessions(self) -> list[tuple[RefreshToken, User]]:
+        now = utc_now()
+        stmt = (
+            select(RefreshToken, User)
+            .join(User, User.id == RefreshToken.user_id)
+            .where(RefreshToken.revoked_at.is_(None), RefreshToken.expires_at > now)
+            .order_by(RefreshToken.created_at.desc())
+        )
+        return list(self.db.execute(stmt).all())
+
     def count_suppressed_maintenance_alerts(self, site_scope: str, requested_site: Optional[str] = None) -> int:
         stmt = select(func.count(Alert.id)).where(Alert.suppressed_reason.is_not(None))
         stmt = _apply_site_filter(stmt, Alert, site_scope, requested_site)
@@ -748,3 +787,41 @@ class SnocRepository:
             .order_by(ConnectorEndpoint.site_code.desc(), ConnectorEndpoint.id.desc())
         )
         return self.db.scalar(stmt)
+
+    # --- v7.0 Escalation Policies & Active Sessions ---
+    def list_escalation_policies(self, site_scope: str = "ALL") -> list[EscalationPolicy]:
+        stmt = select(EscalationPolicy).order_by(EscalationPolicy.severity.asc(), EscalationPolicy.id.asc())
+        if site_scope != "ALL":
+            stmt = stmt.where(EscalationPolicy.site_code.in_([site_scope, "ALL"]))
+        return list(self.db.scalars(stmt).all())
+
+    def get_escalation_policy_by_id(self, policy_id: int) -> Optional[EscalationPolicy]:
+        return self.db.get(EscalationPolicy, policy_id)
+
+    def find_matching_escalation_policy(self, site_code: str, severity: str) -> Optional[EscalationPolicy]:
+        policies = list(
+            self.db.scalars(
+                select(EscalationPolicy).where(
+                    EscalationPolicy.is_enabled.is_(True),
+                    EscalationPolicy.severity == severity,
+                    EscalationPolicy.site_code.in_([site_code, "ALL"]),
+                )
+            ).all()
+        )
+        exact = [p for p in policies if p.site_code == site_code]
+        return exact[0] if exact else (policies[0] if policies else None)
+
+    def list_open_tickets(self) -> list[Ticket]:
+        return list(
+            self.db.scalars(select(Ticket).where(Ticket.status == "OPEN").order_by(Ticket.created_at.asc())).all()
+        )
+
+    def list_active_refresh_sessions(self) -> list[tuple[RefreshToken, User]]:
+        now = utc_now()
+        stmt = (
+            select(RefreshToken, User)
+            .join(User, User.id == RefreshToken.user_id)
+            .where(RefreshToken.revoked_at.is_(None), RefreshToken.expires_at > now)
+            .order_by(RefreshToken.created_at.desc())
+        )
+        return list(self.db.execute(stmt).all())

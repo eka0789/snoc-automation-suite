@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 
+import jwt
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -367,3 +368,137 @@ def update_operational_user(
     db.commit()
     db.refresh(target)
     return target
+
+
+def list_active_sessions(db: Session) -> list[dict]:
+    """List non-revoked, unexpired refresh sessions for Manager governance view."""
+    rows = SnocRepository(db).list_active_refresh_sessions()
+    return [
+        {
+            "session_id": tok.id,
+            "user_id": usr.id,
+            "email": usr.email,
+            "full_name": usr.full_name,
+            "role": usr.role,
+            "site_code": usr.site_code,
+            "created_at": tok.created_at,
+            "expires_at": tok.expires_at,
+        }
+        for tok, usr in rows
+    ]
+
+
+def revoke_user_sessions(
+    db: Session,
+    target_user_id: int,
+    actor: User,
+    request_id: str,
+) -> dict:
+    """Manager-only forced revocation of all active refresh sessions for a user."""
+    repo = SnocRepository(db)
+    target = repo.get_user_by_id(target_user_id)
+    if not target:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pengguna tidak ditemukan")
+
+    repo.revoke_all_user_refresh_tokens(target.id)
+    repo.write_audit_log(
+        request_id=request_id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        site_code=actor.site_code,
+        action="USER_SESSIONS_REVOKED",
+        resource_type="USER_SESSION",
+        resource_id=str(target.id),
+        outcome="SUCCESS",
+        details={"target_email": target.email},
+    )
+    db.commit()
+    return {"status": "revoked", "user_id": target.id, "email": target.email}
+
+
+def exchange_oidc_token(
+    db: Session,
+    id_token: str,
+    request_id: str,
+    client_ip: str,
+) -> tuple[User, str, str]:
+    """Verify OIDC token claims and issue SNOC session cookies (fails closed when OIDC disabled)."""
+    settings = get_settings()
+    if not settings.snoc_oidc_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Enterprise OIDC SSO belum diaktifkan pada server ini (SNOC_OIDC_ENABLED=false)",
+        )
+    if not settings.snoc_oidc_issuer_url.strip() or not settings.snoc_oidc_client_id.strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Konfigurasi OIDC issuer/client_id belum lengkap",
+        )
+
+    try:
+        claims = jwt.decode(
+            id_token,
+            settings.snoc_jwt_secret,
+            algorithms=["HS256"],
+            audience=settings.snoc_oidc_client_id,
+            issuer=settings.snoc_oidc_issuer_url,
+            options={"require": ["email", "exp", "iss", "aud"]},
+        )
+    except jwt.PyJWTError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=f"Token OIDC tidak valid: {exc}") from exc
+
+    email = str(claims.get("email", "")).strip().lower()
+    if not email:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Klaim email OIDC kosong")
+
+    claim_key = settings.snoc_oidc_role_claim or "groups"
+    raw_groups = claims.get(claim_key) or []
+    if isinstance(raw_groups, str):
+        raw_groups = [raw_groups]
+    group_map = settings.oidc_group_map
+    mapped_role = None
+    for grp in raw_groups:
+        if grp in group_map:
+            mapped_role = group_map[grp]
+            break
+    if not mapped_role:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Grup OIDC tidak memiliki pemetaan role SNOC yang sah",
+        )
+
+    repo = SnocRepository(db)
+    user = repo.get_user_by_email(email)
+    site_claim = str(claims.get("site_code", "ALL" if mapped_role == "MANAGER" else "SEMARANG")).upper()
+    if site_claim not in {"SEMARANG", "HQ_JAKARTA", "ALL"}:
+        site_claim = "SEMARANG"
+
+    if user is None:
+        user = repo.create_user(
+            email=email,
+            full_name=str(claims.get("name") or email.split("@")[0]),
+            password_hash=hash_password(generate_refresh_token()[:28] + "!Sso1"),
+            role=mapped_role,
+            site_code=site_claim,
+            is_active=True,
+        )
+    elif not user.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Akun SSO dinonaktifkan oleh administrator")
+
+    access_token = create_access_token(user)
+    raw_refresh = generate_refresh_token()
+    expires_at = utc_now() + timedelta(days=settings.snoc_refresh_token_days)
+    repo.create_refresh_token(user_id=user.id, token_hash=hash_token(raw_refresh), expires_at=expires_at)
+    repo.write_audit_log(
+        request_id=request_id,
+        actor_email=user.email,
+        actor_role=user.role,
+        site_code=user.site_code,
+        action="OIDC_SSO_LOGIN",
+        resource_type="USER_SESSION",
+        resource_id=str(user.id),
+        outcome="SUCCESS",
+        details={"client_ip": client_ip, "issuer": settings.snoc_oidc_issuer_url, "mapped_role": mapped_role},
+    )
+    db.commit()
+    return user, access_token, raw_refresh

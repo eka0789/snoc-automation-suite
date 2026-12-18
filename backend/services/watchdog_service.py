@@ -115,6 +115,54 @@ def run_watchdog_cycle(
     vuln_escalated = escalate_overdue_vulnerabilities(db, now, request_id, actor_email)
     capa_escalated = escalate_overdue_capa(db, now, request_id, actor_email)
 
+    # Tiered Time-Based Escalation Chain for OPEN tickets
+    tier_escalations: list[dict] = []
+    for ticket in repo.list_open_tickets():
+        policy = repo.find_matching_escalation_policy(ticket.site_code, ticket.severity)
+        if not policy:
+            continue
+        elapsed_min = max((now - ticket.created_at).total_seconds() / 60.0, 0.0)
+        next_tier = ticket.escalation_level
+        target_role = ""
+        if elapsed_min >= policy.tier3_minutes and ticket.escalation_level < 3:
+            next_tier, target_role = 3, "MANAGER"
+        elif elapsed_min >= policy.tier2_minutes and ticket.escalation_level < 2:
+            next_tier, target_role = 2, "SUPERVISOR"
+        elif elapsed_min >= policy.tier1_minutes and ticket.escalation_level < 1:
+            next_tier, target_role = 1, "L2_SPECIALIST"
+
+        if next_tier > ticket.escalation_level:
+            ticket.escalation_level = next_tier
+            ticket.updated_at = now
+            ChatOpsNotifierAdapter.notify(
+                db,
+                site_code=ticket.site_code,
+                severity=ticket.severity,
+                title=f"[ESCALATION TIER {next_tier} -> {target_role}] {ticket.ticket_code} ({ticket.host})",
+                summary=(
+                    f"Policy '{policy.name}': tiket OPEN selama {round(elapsed_min, 1)} mnt tanpa ACK. "
+                    f"Notifikasi diteruskan via {policy.notify_channels}."
+                ),
+            )
+            repo.write_audit_log(
+                request_id=request_id,
+                actor_email=actor_email,
+                actor_role="SYSTEM_WATCHDOG",
+                site_code=ticket.site_code,
+                action="ESCALATION_TIER_TRIGGERED",
+                resource_type="TICKET",
+                resource_id=ticket.ticket_code,
+                outcome="SUCCESS",
+                details={
+                    "policy_id": policy.id,
+                    "tier": next_tier,
+                    "target_role": target_role,
+                    "elapsed_minutes": round(elapsed_min, 1),
+                    "channels": policy.notify_channels,
+                },
+            )
+            tier_escalations.append({"ticket_code": ticket.ticket_code, "tier": next_tier, "target_role": target_role})
+
     db.commit()
     return {
         "checked_at": now.isoformat(),
@@ -126,6 +174,8 @@ def run_watchdog_cycle(
         "silent_hosts": silent_hosts,
         "vuln_sla_escalated": vuln_escalated,
         "capa_overdue_escalated": capa_escalated,
+        "tier_escalations_triggered": len(tier_escalations),
+        "tier_escalations": tier_escalations,
     }
 
 

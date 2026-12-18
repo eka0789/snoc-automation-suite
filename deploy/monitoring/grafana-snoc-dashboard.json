@@ -1,0 +1,73 @@
+{
+  "title": "SNOC-Flow 24/7 Command Center Telemetry",
+  "uid": "snoc-flow-v7-ops",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "tags": ["snoc-flow", "noc", "soc", "iso27001"],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Open SNOC Tickets",
+      "type": "stat",
+      "gridPos": {"h": 4, "w": 4, "x": 0, "y": 0},
+      "targets": [{"expr": "snoc_open_tickets", "refId": "A"}]
+    },
+    {
+      "id": 2,
+      "title": "Total Ingested Alerts",
+      "type": "stat",
+      "gridPos": {"h": 4, "w": 4, "x": 4, "y": 0},
+      "targets": [{"expr": "snoc_alerts_total", "refId": "A"}]
+    },
+    {
+      "id": 3,
+      "title": "Synthetic Monitors Down",
+      "type": "stat",
+      "gridPos": {"h": 4, "w": 4, "x": 8, "y": 0},
+      "targets": [{"expr": "snoc_monitors_down", "refId": "A"}]
+    },
+    {
+      "id": 4,
+      "title": "Critical/High Open CVEs",
+      "type": "stat",
+      "gridPos": {"h": 4, "w": 4, "x": 12, "y": 0},
+      "targets": [{"expr": "snoc_vulns_open_critical_high", "refId": "A"}]
+    },
+    {
+      "id": 5,
+      "title": "DLQ Pending",
+      "type": "stat",
+      "gridPos": {"h": 4, "w": 4, "x": 16, "y": 0},
+      "targets": [{"expr": "snoc_dlq_pending", "refId": "A"}]
+    },
+    {
+      "id": 6,
+      "title": "Enabled Universal Connectors",
+      "type": "stat",
+      "gridPos": {"h": 4, "w": 4, "x": 20, "y": 0},
+      "targets": [{"expr": "snoc_connectors_active", "refId": "A"}]
+    },
+    {
+      "id": 7,
+      "title": "Guardrail Allowlist Saves & Muted Alerts",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 4},
+      "targets": [
+        {"expr": "snoc_guardrail_allowlist_blocks", "legendFormat": "Allowlist Blocks", "refId": "A"},
+        {"expr": "snoc_suppressed_maintenance_alerts", "legendFormat": "Maintenance Muted", "refId": "B"}
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Governance Risks (CAPA Overdue / Shadow IT / Queue Depth)",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 4},
+      "targets": [
+        {"expr": "snoc_capa_overdue", "legendFormat": "CAPA Overdue", "refId": "A"},
+        {"expr": "snoc_shadow_assets_unmanaged", "legendFormat": "Shadow IT", "refId": "B"},
+        {"expr": "snoc_ingest_queue_depth", "legendFormat": "Async Queue Depth", "refId": "C"}
+      ]
+    }
+  ]
+}

@@ -12,6 +12,7 @@ from backend.schemas import (
     LoginRequest,
     MfaConfirmIn,
     MfaDisableIn,
+    OidcExchangeIn,
     UserCreateIn,
     UserOut,
     UserUpdateIn,
@@ -29,7 +30,10 @@ from backend.services.auth_service import (
     create_operational_user,
     disable_user_mfa,
     enable_user_mfa,
+    exchange_oidc_token,
+    list_active_sessions,
     logout_user,
+    revoke_user_sessions,
     rotate_refresh_token,
     setup_user_mfa,
     update_operational_user,
@@ -203,3 +207,44 @@ def update_user(
 ) -> User:
     request_id = getattr(request.state, "request_id", "req")
     return update_operational_user(db, user_id, payload, manager, request_id)
+
+
+@router.get("/sessions")
+def get_active_sessions(
+    _manager: User = Depends(require_roles("MANAGER")),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    return list_active_sessions(db)
+
+
+@router.post("/users/{user_id}/revoke-sessions")
+def revoke_sessions_for_user(
+    user_id: int,
+    request: Request,
+    manager: User = Depends(require_roles("MANAGER")),
+    db: Session = Depends(get_db),
+) -> dict:
+    request_id = getattr(request.state, "request_id", "req")
+    return revoke_user_sessions(db, user_id, manager, request_id)
+
+
+@router.post("/oidc/exchange")
+def oidc_exchange(
+    payload: OidcExchangeIn,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> dict:
+    settings = get_settings()
+    client_ip = get_client_ip(request)
+    login_rate_limiter.check(f"oidc:{client_ip}", limit=settings.snoc_rate_limit_login_per_min)
+    request_id = getattr(request.state, "request_id", "oidc")
+    user, access_token, refresh_token = exchange_oidc_token(db, payload.id_token, request_id, client_ip)
+    csrf_token = generate_csrf_token()
+    _set_auth_cookies(response, access_token, refresh_token, csrf_token)
+    return {
+        "user": UserOut.model_validate(user),
+        "access_token": access_token,
+        "token_type": "bearer",
+        "csrf_token": csrf_token,
+    }

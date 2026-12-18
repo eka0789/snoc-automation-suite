@@ -12,8 +12,16 @@
   <!-- Live Toast Container -->
   <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
 
+  <!-- Zero-CLS Auth Boot Guard -->
+  <div id="boot-loader" class="boot-loader" role="status" aria-label="Loading SNOC-Flow">
+    <div class="boot-card">
+      <div class="brand-mark" aria-hidden="true">SF</div>
+      <span class="boot-label">SNOC-Flow…</span>
+    </div>
+  </div>
+
   <!-- Login View -->
-  <section id="login-view" class="login-shell">
+  <section id="login-view" class="login-shell hidden">
     <div class="login-card">
       <div class="login-brand login-brand-row">
         <div class="login-brand-left">
@@ -177,6 +185,10 @@
           <span data-i18n="nav_connectors">Connectors &amp; Cloud Hub (v6.0)</span>
           <span id="nav-badge-connectors" class="nav-pill tabular">0</span>
         </button>
+        <button type="button" class="nav-item" data-tab="admin" role="tab" aria-selected="false">
+          <span class="nav-dot" aria-hidden="true"></span>
+          <span data-i18n="nav_admin">Users, Escalation &amp; SSO (v7.0)</span>
+        </button>
       </nav>
 
       <div class="sidebar-footer">
@@ -299,6 +311,29 @@
               <div id="kpi-vulns-capa" class="kpi-value tabular">-</div>
               <span id="kpi-vulns-capa-sub" class="kpi-sub">0 CAPA overdue</span>
             </article>
+          </div>
+
+          <!-- v7.0 Real-Time SVG Telemetry Analytics & CMDB Topology Map -->
+          <div class="two-col-grid analytics-grid">
+            <div class="card">
+              <div class="card-header">
+                <h3 data-i18n="analytics_title">Analitik Insiden Real-Time &amp; Efisiensi Deduplikasi</h3>
+                <p class="section-desc" data-i18n="analytics_desc">Grafik SVG langsung dari database: rasio kompresi noise, domain NOC/SOC/SNOC, dan distribusi keparahan.</p>
+              </div>
+              <div id="analytics-charts-box" class="svg-charts-stack"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header card-header-split">
+                <div>
+                  <h3 data-i18n="topo_title">Peta Topologi Aset CMDB &amp; Blast Radius</h3>
+                  <p class="section-desc" data-i18n="topo_desc">Dependensi Gateway &rarr; App &rarr; Database per site dengan status kesehatan langsung.</p>
+                </div>
+                <span id="topo-summary-badge" class="badge badge-info tabular">0 nodes</span>
+              </div>
+              <div id="topology-graph-box" class="topology-wrap"></div>
+              <div id="topology-inspector" class="inline-alert inline-alert-info" data-i18n="topo_hint">Klik simpul aset pada peta untuk melihat detail owner, VLAN, dan blast radius.</div>
+            </div>
           </div>
 
           <div class="section-header">
@@ -926,10 +961,21 @@
             </div>
 
             <div class="card">
-              <div class="card-header">
-                <h3 data-i18n="pb_yaml_title">Sumber Konfigurasi YAML (Read-Only)</h3>
+              <div class="card-header card-header-split">
+                <div>
+                  <h3 data-i18n="pb_yaml_edit_title">Editor Playbook YAML &amp; Dry-Run Simulator (Self-Service SOAR)</h3>
+                  <p class="section-desc" data-i18n="pb_yaml_edit_desc">Validasi skema aturan, uji dry-run terhadap alert contoh, dan simpan perubahan (khusus Manager).</p>
+                </div>
               </div>
-              <pre id="yaml-raw-preview" class="code-preview" data-i18n="pb_yaml_loading">Memuat playbook YAML...</pre>
+              <div class="stack-sm">
+                <label for="yaml-editor-input" class="sr-only">YAML Playbooks</label>
+                <textarea id="yaml-editor-input" class="yaml-editor-textarea" spellcheck="false"></textarea>
+                <div class="drawer-status-actions">
+                  <button id="save-yaml-btn" type="button" class="btn btn-primary btn-sm hidden" data-i18n="pb_yaml_save">Simpan &amp; Aktifkan YAML</button>
+                  <button id="dryrun-yaml-btn" type="button" class="btn btn-secondary btn-sm hidden" data-i18n="pb_yaml_dryrun">Uji Dry-Run Playbook</button>
+                </div>
+                <div id="yaml-dryrun-output" class="inline-alert inline-alert-info hidden"></div>
+              </div>
             </div>
           </div>
         </section>
@@ -1264,6 +1310,121 @@ Remote Site Collector CLI (Cabang di balik NAT):
             </div>
           </div>
         </section>
+
+        <!-- TAB 10: USERS, ESCALATION POLICIES & OIDC SSO (v7.0) -->
+        <section id="tab-admin" class="tab-panel hidden">
+          <div class="two-col-grid">
+            <div class="card">
+              <div class="card-header">
+                <h3 data-i18n="esc_title">Kebijakan Rantai Eskalasi Berbasis Waktu</h3>
+                <p class="section-desc" data-i18n="esc_desc">Watchdog menaikkan level eskalasi tiket OPEN otomatis: Tier 1 (L2) &rarr; Tier 2 (Supervisor) &rarr; Tier 3 (Manager).</p>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th data-i18n="esc_h_name">Kebijakan</th>
+                      <th data-i18n="esc_h_scope">Site &amp; Sev</th>
+                      <th data-i18n="esc_h_tiers">Ambang (T1/T2/T3)</th>
+                      <th data-i18n="esc_h_chan">Kanal</th>
+                      <th data-i18n="esc_h_ctrl">Kontrol</th>
+                    </tr>
+                  </thead>
+                  <tbody id="escalation-tbody"></tbody>
+                </table>
+              </div>
+              <div id="manager-escalation-box" class="card card-inset hidden">
+                <h4 data-i18n="esc_add_title">Tambah Kebijakan Eskalasi (IT Manager)</h4>
+                <form id="escalation-form" class="form-row-3">
+                  <input id="esc-name" class="text-input" required data-i18n-placeholder="esc_name_ph" placeholder="Nama kebijakan (mis. P1 War Room)">
+                  <select id="esc-site" class="select-input">
+                    <option value="ALL">ALL</option>
+                    <option value="SEMARANG">SEMARANG</option>
+                    <option value="HQ_JAKARTA">HQ_JAKARTA</option>
+                  </select>
+                  <select id="esc-sev" class="select-input">
+                    <option value="P1">P1</option>
+                    <option value="P2">P2</option>
+                    <option value="P3">P3</option>
+                  </select>
+                  <input id="esc-t1" type="number" min="1" max="240" value="5" class="text-input" aria-label="Tier 1 min">
+                  <input id="esc-t2" type="number" min="2" max="480" value="15" class="text-input" aria-label="Tier 2 min">
+                  <input id="esc-t3" type="number" min="3" max="1440" value="30" class="text-input" aria-label="Tier 3 min">
+                  <input id="esc-channels" class="text-input" value="TEAMS,TELEGRAM,EMAIL_SMTP" required>
+                  <button type="submit" class="btn btn-primary btn-sm" data-i18n="esc_submit">Simpan Kebijakan</button>
+                </form>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3 data-i18n="sso_title">Enterprise OIDC SSO &amp; Pemetaan Grup RBAC</h3>
+                <p class="section-desc" data-i18n="sso_desc">Integrasi Microsoft Entra ID / Keycloak via endpoint /api/v1/auth/oidc/exchange.</p>
+              </div>
+              <div id="oidc-status-box" class="stack-sm"></div>
+            </div>
+          </div>
+
+          <div id="manager-admin-panel" class="two-col-grid hidden">
+            <div class="card">
+              <div class="card-header">
+                <h3 data-i18n="usr_title">Manajemen Pengguna &amp; Role RBAC (IT Manager)</h3>
+                <p class="section-desc" data-i18n="usr_desc">Buat akun operator/supervisor, ubah site scope, aktif/nonaktifkan akun, dan pantau status MFA.</p>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th data-i18n="usr_h_user">Pengguna</th>
+                      <th data-i18n="usr_h_role">Role &amp; Site</th>
+                      <th data-i18n="usr_h_mfa">Status &amp; MFA</th>
+                      <th data-i18n="usr_h_ctrl">Kontrol</th>
+                    </tr>
+                  </thead>
+                  <tbody id="users-tbody"></tbody>
+                </table>
+              </div>
+              <div class="card card-inset">
+                <h4 data-i18n="usr_add_title">Buat Akun Operasional Baru</h4>
+                <form id="user-create-form" class="form-row-2">
+                  <input id="nu-email" type="email" class="text-input" required placeholder="operator2@transcosmos.local">
+                  <input id="nu-name" class="text-input" required data-i18n-placeholder="usr_name_ph" placeholder="Nama lengkap & jabatan">
+                  <input id="nu-pass" type="password" minlength="10" class="text-input" required data-i18n-placeholder="usr_pass_ph" placeholder="Min. 10 karakter kompleks">
+                  <select id="nu-role" class="select-input">
+                    <option value="L1_OPERATOR">L1_OPERATOR</option>
+                    <option value="SUPERVISOR">SUPERVISOR</option>
+                    <option value="MANAGER">MANAGER</option>
+                  </select>
+                  <select id="nu-site" class="select-input">
+                    <option value="SEMARANG">SEMARANG</option>
+                    <option value="HQ_JAKARTA">HQ_JAKARTA</option>
+                    <option value="ALL">ALL</option>
+                  </select>
+                  <button type="submit" class="btn btn-primary btn-sm" data-i18n="usr_submit">Buat Akun</button>
+                </form>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3 data-i18n="ses_title">Sesi Refresh Token Aktif</h3>
+                <p class="section-desc" data-i18n="ses_desc">Pantau sesi aktif dan lakukan pencabutan sesi paksa bila terjadi insiden kredensial.</p>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th data-i18n="ses_h_actor">Akun &amp; Role</th>
+                      <th data-i18n="ses_h_exp">Kedaluwarsa</th>
+                      <th data-i18n="ses_h_ctrl">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="sessions-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
       </main>
     </div>
   </div>
@@ -1315,6 +1476,15 @@ Remote Site Collector CLI (Cabang di balik NAT):
         <button id="drawer-ack-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="drw_ack_btn">Acknowledge</button>
         <button id="drawer-resolve-btn" type="button" class="btn btn-primary btn-sm" data-i18n="drw_res_btn">Tandai Resolved</button>
         <button id="drawer-pir-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="drw_pir_btn">Unduh PIR (.md)</button>
+        <button id="drawer-copilot-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="drw_copilot_btn">AI Triage Copilot</button>
+      </div>
+
+      <div id="drawer-copilot-panel" class="card card-inset copilot-card hidden">
+        <div class="handover-head">
+          <strong data-i18n="drw_copilot_title">Ringkasan Triase AI Copilot (Advisory Only)</strong>
+          <span id="drawer-copilot-badge" class="badge badge-info">ADVISORY</span>
+        </div>
+        <div id="drawer-copilot-body" class="stack-sm"></div>
       </div>
 
       <div class="card card-inset">
@@ -1324,12 +1494,12 @@ Remote Site Collector CLI (Cabang di balik NAT):
             <div class="form-group">
               <label for="gr-action-type" data-i18n="drw_gr_type">Jenis Aksi</label>
               <select id="gr-action-type" class="select-input">
-                <option value="BLOCK_IP_FORTIGATE">Blokir IP di FortiGate</option>
-                <option value="BLOCK_IP_MIKROTIK">Blokir IP di MikroTik RouterOS</option>
-                <option value="BLOCK_IP_CLOUDFLARE_WAF">Blokir IP di Cloudflare WAF</option>
-                <option value="ISOLATE_CLOUD_INSTANCE">Isolasi Cloud Instance / SG</option>
-                <option value="ISOLATE_HOST_EDR">Isolasi Host via EDR</option>
-                <option value="DISABLE_AD_ACCOUNT">Nonaktifkan Akun AD</option>
+                <option value="BLOCK_IP_FORTIGATE" data-i18n="opt_act_fortigate">Blokir IP di FortiGate</option>
+                <option value="BLOCK_IP_MIKROTIK" data-i18n="opt_act_mikrotik">Blokir IP di MikroTik RouterOS</option>
+                <option value="BLOCK_IP_CLOUDFLARE_WAF" data-i18n="opt_act_cloudflare">Blokir IP di Cloudflare WAF</option>
+                <option value="ISOLATE_CLOUD_INSTANCE" data-i18n="opt_act_cloud">Isolasi Cloud Instance / SG</option>
+                <option value="ISOLATE_HOST_EDR" data-i18n="opt_act_edr">Isolasi Host via EDR</option>
+                <option value="DISABLE_AD_ACCOUNT" data-i18n="opt_act_ad">Nonaktifkan Akun AD</option>
               </select>
             </div>
             <div class="form-group">

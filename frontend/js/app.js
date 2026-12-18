@@ -13,6 +13,7 @@
     fullstack: { titleKey: "tab_fullstack_title", subKey: "tab_fullstack_sub" },
     enterprise: { titleKey: "tab_enterprise_title", subKey: "tab_enterprise_sub" },
     connectors: { titleKey: "tab_connectors_title", subKey: "tab_connectors_sub" },
+    admin: { titleKey: "tab_admin_title", subKey: "tab_admin_sub" },
   };
 
   let liveEventSource = null;
@@ -276,7 +277,7 @@
 
       const tdCount = document.createElement("td");
       tdCount.className = "tabular";
-      tdCount.textContent = `${ticket.event_count} event`;
+      tdCount.textContent = `${ticket.event_count} ${t("js_events_unit")}`;
 
       const tdStatus = document.createElement("td");
       tdStatus.appendChild(makeBadge(ticket.status, statusVariant(ticket.status)));
@@ -330,17 +331,17 @@
 
         const tdTtl = document.createElement("td");
         tdTtl.className = "tabular";
-        tdTtl.textContent = `${item.ttl_hours} jam`;
+        tdTtl.textContent = `${item.ttl_hours} ${t("js_hr_short")}`;
 
         const tdStatus = document.createElement("td");
         tdStatus.appendChild(makeBadge(item.status, statusVariant(item.status)));
 
         const tdDecision = document.createElement("td");
         const reqText = document.createElement("span");
-        reqText.textContent = `Ajuan: ${item.requested_by}`;
+        reqText.textContent = `${t("js_requested_by")}: ${item.requested_by}`;
         const decSub = document.createElement("span");
         decSub.className = "cell-sub";
-        decSub.textContent = item.decided_by ? `${item.decided_by}: ${item.decision_note || "-"}` : "Menunggu persetujuan";
+        decSub.textContent = item.decided_by ? `${item.decided_by}: ${item.decision_note || "-"}` : t("js_awaiting_approval");
         tdDecision.append(reqText, decSub);
 
         const tdControl = document.createElement("td");
@@ -632,14 +633,28 @@
       ]);
       renderFullstackV4(monitors, vulns, capas, roster);
 
-      const [changes, shadows, connectors] = await Promise.all([
+      const [changes, shadows, connectors, analytics, topo, policies, ssoMeta] = await Promise.all([
         apiFetch(`/api/v1/changes${q}`),
         apiFetch(`/api/v1/ops/shadow-assets${q}`),
         apiFetch(`/api/v1/connectors${q}`),
+        apiFetch(`/api/v1/analytics/overview${q}`),
+        apiFetch(`/api/v1/ops/topology${q}`),
+        apiFetch("/api/v1/ops/escalation-policies"),
+        apiFetch("/api/v1/auth/sso/providers"),
       ]);
-      const apiKeys = state.user && state.user.role === "MANAGER" ? await apiFetch("/api/v1/auth/api-keys") : [];
+      const isMgr = state.user && state.user.role === "MANAGER";
+      const [apiKeys, users, sessions] = isMgr
+        ? await Promise.all([
+            apiFetch("/api/v1/auth/api-keys"),
+            apiFetch("/api/v1/auth/users"),
+            apiFetch("/api/v1/auth/sessions"),
+          ])
+        : [[], [], []];
       renderEnterpriseV5(changes, shadows, apiKeys);
       renderConnectorsV6(connectors);
+      renderAnalyticsCharts(analytics);
+      renderCmdbTopology(topo);
+      renderAdminV7(policies, ssoMeta, users, sessions);
     } catch (err) {
       el("global-error-text").textContent = err.message;
       errBanner.classList.remove("hidden");
@@ -653,18 +668,20 @@
     state.selectedTicketId = ticketId;
     try {
       const data = await apiFetch(`/api/v1/tickets/${ticketId}`);
-      const t = data.ticket;
-      el("drawer-ticket-code").textContent = `${t.ticket_code} • ${t.severity} • ${t.category}`;
-      el("drawer-ticket-title").textContent = t.title;
-      el("drawer-host").textContent = `${t.host} (${t.client_vlan})`;
-      el("drawer-owner").textContent = t.asset_owner;
-      el("drawer-status").textContent = `${t.status} (SLA ${t.sla_minutes} mnt)`;
-      el("drawer-events").textContent = `${t.event_count} event`;
-      el("drawer-runbook").textContent = t.runbook_ref;
+      const tick = data.ticket;
+      el("drawer-ticket-code").textContent = `${tick.ticket_code} • ${tick.severity} • ${tick.category}`;
+      el("drawer-ticket-title").textContent = tick.title;
+      el("drawer-host").textContent = `${tick.host} (${tick.client_vlan})`;
+      el("drawer-owner").textContent = tick.asset_owner;
+      el("drawer-status").textContent = `${tick.status} (SLA ${tick.sla_minutes} ${t("js_min_short")})`;
+      el("drawer-events").textContent = `${tick.event_count} ${t("js_events_unit")}`;
+      el("drawer-runbook").textContent = tick.runbook_ref;
+      el("drawer-copilot-panel").classList.add("hidden");
+      el("drawer-copilot-body").replaceChildren();
 
       const corrBox = el("drawer-correlation-box");
-      if (t.correlation_summary) {
-        corrBox.textContent = t.correlation_summary;
+      if (tick.correlation_summary) {
+        corrBox.textContent = tick.correlation_summary;
         corrBox.classList.remove("hidden");
       } else {
         corrBox.classList.add("hidden");
@@ -679,9 +696,9 @@
       changeBox.classList.add("hidden");
       enrichBox.classList.add("hidden");
 
-      if (t.enrichment_json) {
+      if (tick.enrichment_json) {
         try {
-          const enr = JSON.parse(t.enrichment_json);
+          const enr = JSON.parse(tick.enrichment_json);
           if (enr.suspected_change) {
             const sc = enr.suspected_change;
             changeBox.textContent = `Suspected Change (${sc.change_code}): ${sc.title} [${sc.commit_or_ref}] — Rollback: ${sc.rollback_plan}`;
@@ -694,7 +711,7 @@
           }
           if (enr.matched_workflows && enr.matched_workflows.length) {
             const wfLine = document.createElement("div");
-            wfLine.textContent = `YAML Playbooks Aktif: ${enr.matched_workflows.join(", ")}`;
+            wfLine.textContent = `${t("js_active_playbooks")}: ${enr.matched_workflows.join(", ")}`;
             enrichContent.appendChild(wfLine);
             enrichBox.classList.remove("hidden");
           }
@@ -704,7 +721,7 @@
             const tiBadge = makeBadge(`${ti.ip}: Score ${ti.abuse_score}/100 (${ti.verdict})`, ti.abuse_score >= 80 ? "danger" : "info");
             const tiMeta = document.createElement("span");
             tiMeta.className = "cell-sub";
-            tiMeta.textContent = `ASN: ${ti.asn} • Laporan 30 hari: ${ti.reports_30d} (${ti.source})`;
+            tiMeta.textContent = `ASN: ${ti.asn} • ${t("js_reports_30d")}: ${ti.reports_30d} (${ti.source})`;
             tiRow.append(tiBadge, tiMeta);
             enrichContent.appendChild(tiRow);
             enrichBox.classList.remove("hidden");
@@ -863,7 +880,10 @@
       tr.append(tdId, tdTrig, tdSteps, tdAct);
       wfBody.appendChild(tr);
     }
-    el("yaml-raw-preview").textContent = wfData.raw_yaml || "";
+    const yamlEd = el("yaml-editor-input");
+    if (yamlEd && document.activeElement !== yamlEd) {
+      yamlEd.value = wfData.raw_yaml || "";
+    }
 
     const ledgerBox = el("ledger-list");
     ledgerBox.replaceChildren();
@@ -1327,6 +1347,367 @@
     };
   }
 
+  function _svgEl(tag, attrs = {}, textContent = null) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      node.setAttribute(k, String(v));
+    }
+    if (textContent !== null) node.textContent = textContent;
+    return node;
+  }
+
+  function renderAnalyticsCharts(analytics) {
+    const box = el("analytics-charts-box");
+    if (!box || !analytics) return;
+    box.replaceChildren();
+
+    const dedup = analytics.dedup_comparison || {};
+    const byDom = analytics.by_domain || {};
+    const bySev = analytics.by_severity || {};
+    const byStat = analytics.by_status || {};
+
+    const svg = _svgEl("svg", {
+      viewBox: "0 0 540 218",
+      class: "analytics-svg",
+      role: "img",
+      "aria-label": "SNOC telemetry analytics",
+    });
+
+    // Section 1: Alert Noise Compression Horizontal Bar
+    const totalAlerts = Math.max(Number(dedup.total_alerts || 0), 1);
+    const dedupAlerts = Number(dedup.deduplicated_alerts || 0);
+    const ticketsCreated = Number(dedup.tickets_created || 0);
+
+    svg.appendChild(_svgEl("text", { x: 10, y: 18, class: "svg-title" }, `Alert Compression (${dedup.noise_reduction_pct || 0}% reduced)`));
+    svg.appendChild(_svgEl("rect", { x: 10, y: 26, width: 520, height: 18, rx: 4, class: "svg-track" }));
+    const keptW = Math.max(Math.round((Math.max(totalAlerts - dedupAlerts, 0) / totalAlerts) * 520), 6);
+    svg.appendChild(_svgEl("rect", { x: 10, y: 26, width: keptW, height: 18, rx: 4, class: "svg-bar-primary" }));
+    svg.appendChild(
+      _svgEl(
+        "text",
+        { x: 10, y: 58, class: "svg-sub" },
+        `Total Alerts: ${dedup.total_alerts || 0}  •  Suppressed/Deduped: ${dedupAlerts}  •  Tickets Opened: ${ticketsCreated}`
+      )
+    );
+
+    // Section 2: Domain & Severity Bar Breakdown
+    const series = [
+      { label: "NOC", val: Number(byDom.NOC || 0), cls: "svg-bar-info" },
+      { label: "SOC", val: Number(byDom.SOC || 0), cls: "svg-bar-warn" },
+      { label: "SNOC", val: Number(byDom.SNOC_CORRELATED || 0), cls: "svg-bar-danger" },
+      { label: "P1", val: Number(bySev.P1 || 0), cls: "svg-bar-danger" },
+      { label: "P2", val: Number(bySev.P2 || 0), cls: "svg-bar-warn" },
+      { label: "P3", val: Number(bySev.P3 || 0), cls: "svg-bar-info" },
+      { label: "OPEN", val: Number(byStat.OPEN || 0), cls: "svg-bar-primary" },
+      { label: "RESOLVED", val: Number(byStat.RESOLVED || 0), cls: "svg-bar-success" },
+    ];
+    const maxVal = Math.max(...series.map((s) => s.val), 1);
+    const baseY = 178;
+    const maxH = 82;
+    const stepX = 65;
+
+    svg.appendChild(_svgEl("line", { x1: 10, y1: baseY, x2: 530, y2: baseY, class: "svg-axis" }));
+    series.forEach((s, idx) => {
+      const x = 18 + idx * stepX;
+      const barH = Math.max(Math.round((s.val / maxVal) * maxH), s.val > 0 ? 8 : 2);
+      const y = baseY - barH;
+      svg.appendChild(_svgEl("rect", { x, y, width: 34, height: barH, rx: 4, class: s.cls }));
+      svg.appendChild(_svgEl("text", { x: x + 17, y: y - 5, "text-anchor": "middle", class: "svg-val" }, String(s.val)));
+      svg.appendChild(_svgEl("text", { x: x + 17, y: baseY + 16, "text-anchor": "middle", class: "svg-label" }, s.label));
+    });
+
+    box.appendChild(svg);
+  }
+
+  function renderCmdbTopology(topo) {
+    const box = el("topology-graph-box");
+    const inspector = el("topology-inspector");
+    const badge = el("topo-summary-badge");
+    if (!box || !topo) return;
+
+    const nodes = topo.nodes || [];
+    const edges = topo.edges || [];
+    if (badge) badge.textContent = `${nodes.length} nodes • ${edges.length} links`;
+    box.replaceChildren();
+
+    if (!nodes.length) {
+      box.textContent = "-";
+      return;
+    }
+
+    const layerOrder = ["GATEWAY", "APP", "DATABASE", "ENDPOINT"];
+    const layerX = { GATEWAY: 75, APP: 215, DATABASE: 355, ENDPOINT: 475 };
+    const pos = {};
+    const byLayer = { GATEWAY: [], APP: [], DATABASE: [], ENDPOINT: [] };
+    for (const n of nodes) {
+      (byLayer[n.layer] || byLayer.ENDPOINT).push(n);
+    }
+
+    let maxRows = 1;
+    for (const lyr of layerOrder) {
+      maxRows = Math.max(maxRows, byLayer[lyr].length);
+    }
+    const height = Math.max(210, maxRows * 58 + 38);
+
+    for (const lyr of layerOrder) {
+      const col = byLayer[lyr];
+      col.forEach((node, idx) => {
+        const yGap = (height - 40) / Math.max(col.length, 1);
+        pos[node.id] = { x: layerX[lyr], y: 36 + yGap * (idx + 0.5) };
+      });
+    }
+
+    const svg = _svgEl("svg", {
+      viewBox: `0 0 550 ${height}`,
+      class: "topology-svg",
+      role: "img",
+      "aria-label": "CMDB dependency topology",
+    });
+
+    // Layer headers
+    for (const lyr of layerOrder) {
+      svg.appendChild(_svgEl("text", { x: layerX[lyr], y: 16, "text-anchor": "middle", class: "svg-label" }, lyr));
+    }
+
+    // Dependency edges
+    for (const e of edges) {
+      const p1 = pos[e.source];
+      const p2 = pos[e.target];
+      if (!p1 || !p2) continue;
+      svg.appendChild(
+        _svgEl("line", {
+          x1: p1.x,
+          y1: p1.y,
+          x2: p2.x,
+          y2: p2.y,
+          class: e.relation === "IPSEC_WAN_BACKBONE" ? "topo-edge-wan" : "topo-edge",
+        })
+      );
+    }
+
+    // Asset nodes
+    for (const n of nodes) {
+      const p = pos[n.id];
+      const g = _svgEl("g", { class: "topo-node", tabindex: "0", role: "button", "aria-label": n.id });
+      const statusCls =
+        n.health_state === "CRITICAL"
+          ? "topo-node-crit"
+          : n.health_state === "WARNING"
+          ? "topo-node-warn"
+          : "topo-node-ok";
+
+      g.appendChild(_svgEl("rect", { x: p.x - 52, y: p.y - 20, width: 104, height: 40, rx: 8, class: `topo-box ${statusCls}` }));
+      g.appendChild(_svgEl("circle", { cx: p.x - 39, cy: p.y - 5, r: 4.5, class: `topo-dot-${n.health_state.toLowerCase()}` }));
+      const shortName = n.id.length > 13 ? `${n.id.slice(0, 12)}…` : n.id;
+      g.appendChild(_svgEl("text", { x: p.x - 30, y: p.y - 2, class: "topo-name" }, shortName));
+      g.appendChild(
+        _svgEl(
+          "text",
+          { x: p.x - 30, y: p.y + 12, class: "topo-meta" },
+          `${n.site_code === "HQ_JAKARTA" ? "HQ" : "SMG"} • T:${n.open_tickets} V:${n.open_critical_vulns}`
+        )
+      );
+
+      const inspectFn = () => {
+        if (!inspector) return;
+        inspector.textContent =
+          `${n.id} (${n.ip_address} • ${n.site_code}/${n.client_vlan}) | Owner: ${n.asset_owner} | ` +
+          `Agent: ${n.agent_status}, Drift: ${n.drift_status}, Open Tickets: ${n.open_tickets} (${n.max_severity}), ` +
+          `Crit/High CVEs: ${n.open_critical_vulns} | Blast Radius Score: ${n.blast_radius_score}/100`;
+      };
+      g.addEventListener("click", inspectFn);
+      g.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          inspectFn();
+        }
+      });
+      svg.appendChild(g);
+    }
+
+    box.appendChild(svg);
+  }
+
+  async function deleteEscalationPolicy(policyId) {
+    try {
+      await apiFetch(`/api/v1/ops/escalation-policies/${policyId}`, { method: "DELETE" });
+      showToast(`Escalation policy #${policyId} deleted.`);
+      await refreshAllData();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async function toggleUserActive(userId, nextActive) {
+    try {
+      await apiFetch(`/api/v1/auth/users/${userId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ is_active: nextActive }),
+      });
+      showToast(`User #${userId} status updated.`);
+      await refreshAllData();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async function revokeUserSessions(userId) {
+    try {
+      await apiFetch(`/api/v1/auth/users/${userId}/revoke-sessions`, { method: "POST" });
+      showToast(`All active sessions for user #${userId} revoked.`);
+      await refreshAllData();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  function renderAdminV7(policies, ssoMeta, users, sessions) {
+    const isManager = state.user && state.user.role === "MANAGER";
+
+    const escBody = el("escalation-tbody");
+    if (escBody) {
+      escBody.replaceChildren();
+      for (const p of policies || []) {
+        const tr = document.createElement("tr");
+        const tdName = document.createElement("td");
+        const st = document.createElement("strong");
+        st.textContent = p.name;
+        tdName.appendChild(st);
+
+        const tdScope = document.createElement("td");
+        tdScope.append(makeBadge(p.site_code, "info"), document.createTextNode(" "), makeBadge(p.severity, severityVariant(p.severity)));
+
+        const tdTiers = document.createElement("td");
+        tdTiers.className = "tabular";
+        tdTiers.textContent = `${p.tier1_minutes} / ${p.tier2_minutes} / ${p.tier3_minutes} ${t("js_min_short")}`;
+
+        const tdChan = document.createElement("td");
+        tdChan.textContent = p.notify_channels;
+
+        const tdCtrl = document.createElement("td");
+        if (isManager) {
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "btn btn-danger-outline btn-sm";
+          delBtn.textContent = t("js_btn_del");
+          delBtn.addEventListener("click", () => deleteEscalationPolicy(p.id));
+          tdCtrl.appendChild(delBtn);
+        } else {
+          tdCtrl.appendChild(makeBadge(p.is_enabled ? "ENABLED" : "OFF", p.is_enabled ? "success" : "neutral"));
+        }
+        tr.append(tdName, tdScope, tdTiers, tdChan, tdCtrl);
+        escBody.appendChild(tr);
+      }
+    }
+
+    const ssoBox = el("oidc-status-box");
+    if (ssoBox && ssoMeta) {
+      ssoBox.replaceChildren();
+      const statusRow = document.createElement("div");
+      statusRow.className = "handover-item";
+      const hd = document.createElement("div");
+      hd.className = "handover-head";
+      hd.append(
+        document.createTextNode("OIDC Status: "),
+        makeBadge(ssoMeta.oidc_enabled ? "ENABLED" : "STANDBY (LOCAL AUTH)", ssoMeta.oidc_enabled ? "success" : "info")
+      );
+      const iss = document.createElement("div");
+      iss.className = "cell-sub";
+      iss.textContent = `Issuer: ${ssoMeta.issuer_url || "(configure SNOC_OIDC_ISSUER_URL)"} • Claim: ${ssoMeta.role_claim || "groups"}`;
+      const grpMap = document.createElement("pre");
+      grpMap.className = "code-preview";
+      grpMap.textContent = JSON.stringify(ssoMeta.group_role_mapping || {}, null, 2);
+      statusRow.append(hd, iss, grpMap);
+      ssoBox.appendChild(statusRow);
+    }
+
+    const uBody = el("users-tbody");
+    if (uBody && isManager) {
+      uBody.replaceChildren();
+      for (const u of users || []) {
+        const tr = document.createElement("tr");
+        const tdUser = document.createElement("td");
+        const nm = document.createElement("strong");
+        nm.textContent = u.full_name;
+        const em = document.createElement("span");
+        em.className = "cell-sub";
+        em.textContent = u.email;
+        tdUser.append(nm, em);
+
+        const tdRole = document.createElement("td");
+        tdRole.append(makeBadge(u.role, "info"), document.createTextNode(" "), makeBadge(u.site_code, "neutral"));
+
+        const tdMfa = document.createElement("td");
+        tdMfa.append(
+          makeBadge(u.is_active ? "ACTIVE" : "DISABLED", u.is_active ? "success" : "danger"),
+          document.createTextNode(" "),
+          makeBadge(u.mfa_enabled ? "MFA ON" : "MFA OFF", u.mfa_enabled ? "success" : "warn")
+        );
+
+        const tdCtrl = document.createElement("td");
+        const wrap = document.createElement("div");
+        wrap.className = "filter-group";
+        if (state.user && u.id !== state.user.id) {
+          const togBtn = document.createElement("button");
+          togBtn.type = "button";
+          togBtn.className = "btn btn-secondary btn-sm";
+          togBtn.textContent = u.is_active ? t("js_toggle_disable") : t("js_toggle_enable");
+          togBtn.addEventListener("click", () => toggleUserActive(u.id, !u.is_active));
+          wrap.appendChild(togBtn);
+        }
+        const revBtn = document.createElement("button");
+        revBtn.type = "button";
+        revBtn.className = "btn btn-danger-outline btn-sm";
+        revBtn.textContent = t("js_revoke_sessions");
+        revBtn.addEventListener("click", () => revokeUserSessions(u.id));
+        wrap.appendChild(revBtn);
+        tdCtrl.appendChild(wrap);
+
+        tr.append(tdUser, tdRole, tdMfa, tdCtrl);
+        uBody.appendChild(tr);
+      }
+    }
+
+    const sBody = el("sessions-tbody");
+    if (sBody && isManager) {
+      sBody.replaceChildren();
+      if (!(sessions || []).length) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 3;
+        td.textContent = "No active refresh sessions.";
+        tr.appendChild(td);
+        sBody.appendChild(tr);
+      } else {
+        for (const s of sessions) {
+          const tr = document.createElement("tr");
+          const tdActor = document.createElement("td");
+          const em = document.createElement("strong");
+          em.textContent = s.email;
+          const rl = document.createElement("span");
+          rl.className = "cell-sub";
+          rl.textContent = `${s.role} • ${s.site_code}`;
+          tdActor.append(em, rl);
+
+          const tdExp = document.createElement("td");
+          tdExp.className = "tabular";
+          tdExp.textContent = String(s.expires_at).slice(0, 16).replace("T", " ");
+
+          const tdAct = document.createElement("td");
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "btn btn-danger-outline btn-sm";
+          btn.textContent = t("js_revoke_sessions");
+          btn.addEventListener("click", () => revokeUserSessions(s.user_id));
+          tdAct.appendChild(btn);
+
+          tr.append(tdActor, tdExp, tdAct);
+          sBody.appendChild(tr);
+        }
+      }
+    }
+  }
+
   function enterAuthenticatedUI(user) {
     state.user = user;
     el("login-view").classList.add("hidden");
@@ -1363,7 +1744,14 @@
     el("verify-audit-btn").classList.toggle("hidden", !isSupervisorOrManager);
     el("manager-allowlist-box").classList.toggle("hidden", user.role !== "MANAGER");
     el("manager-enterprise-box").classList.toggle("hidden", user.role !== "MANAGER");
+    el("save-yaml-btn").classList.toggle("hidden", user.role !== "MANAGER");
+    el("dryrun-yaml-btn").classList.toggle("hidden", !isSupervisorOrManager);
+    el("manager-escalation-box").classList.toggle("hidden", user.role !== "MANAGER");
+    el("manager-admin-panel").classList.toggle("hidden", user.role !== "MANAGER");
+    const boot = el("boot-loader");
+    if (boot) boot.classList.add("hidden");
 
+    switchTab(state.activeTab || "overview");
     startSseStream();
     refreshAllData();
   }
@@ -1409,12 +1797,15 @@
     const savedTheme = localStorage.getItem("snoc_theme") || "light";
     applyTheme(savedTheme);
     await loadPublicConfig();
+    const boot = el("boot-loader");
     try {
       const me = await apiFetch("/api/v1/auth/me", {}, true);
       enterAuthenticatedUI(me);
     } catch {
       el("login-view").classList.remove("hidden");
       el("app-shell").classList.add("hidden");
+    } finally {
+      if (boot) boot.classList.add("hidden");
     }
   }
 
@@ -1448,7 +1839,7 @@
       const errBox = el("login-error");
       errBox.classList.add("hidden");
       submitBtn.disabled = true;
-      submitBtn.textContent = "Memverifikasi...";
+      submitBtn.textContent = t("login_submitting");
       try {
         const bodyPayload = {
           email: el("login-email").value.trim(),
@@ -1469,7 +1860,7 @@
         el("login-totp").value = "";
         el("login-totp-group").classList.add("hidden");
         enterAuthenticatedUI(res.user);
-        showToast(`Selamat datang, ${res.user.full_name}`);
+        showToast(`Welcome, ${res.user.full_name}`);
       } catch (err) {
         if (String(err.message).toUpperCase().includes("MFA")) {
           el("login-totp-group").classList.remove("hidden");
@@ -1479,7 +1870,7 @@
         errBox.classList.remove("hidden");
       } finally {
         submitBtn.disabled = false;
-        submitBtn.textContent = "Masuk ke Command Center";
+        submitBtn.textContent = t("login_submit");
       }
     });
 
@@ -1936,6 +2327,128 @@
         });
         el("connector-create-form").reset();
         showToast(`Konektor '${created.slug}' berhasil didaftarkan.`);
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("save-yaml-btn").addEventListener("click", async () => {
+      try {
+        const res = await apiFetch("/api/v1/workflows", {
+          method: "PUT",
+          body: JSON.stringify({ raw_yaml: el("yaml-editor-input").value }),
+        });
+        showToast(`YAML Playbook saved (${(res.workflows || []).length} workflows active).`);
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("dryrun-yaml-btn").addEventListener("click", async () => {
+      try {
+        const sampleSite = state.user && state.user.site_code !== "ALL" ? state.user.site_code : "SEMARANG";
+        const res = await apiFetch("/api/v1/workflows/dry-run", {
+          method: "POST",
+          body: JSON.stringify({
+            raw_yaml: el("yaml-editor-input").value,
+            alert: {
+              source_type: "SOC",
+              source_tool: "Wazuh",
+              site_code: sampleSite,
+              host: sampleSite === "HQ_JAKARTA" ? "app-hq-01" : "app-cx-smg-01",
+              src_ip: "198.51.100.77",
+              rule_id: "WAZUH-100105",
+              rule_level: 13,
+              title: "Dry-Run Sample SSH Brute-Force Alert",
+              raw_summary: "Dry-run test against YAML workflows.",
+            },
+          }),
+        });
+        const out = el("yaml-dryrun-output");
+        out.textContent =
+          `Dry-Run Matched: [${(res.matched_workflows || []).join(", ") || "none"}]` +
+          (res.threat_intel ? ` | ThreatIntel: ${res.threat_intel.ip} (${res.threat_intel.abuse_score}/100)` : "") +
+          (res.guardrail_proposal_spec ? ` | Guardrail Proposed: ${res.guardrail_proposal_spec.action_type}` : "");
+        out.classList.remove("hidden");
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("drawer-copilot-btn").addEventListener("click", async () => {
+      if (!state.selectedTicketId) return;
+      try {
+        const res = await apiFetch(`/api/v1/tickets/${state.selectedTicketId}/copilot-triage`, { method: "POST" });
+        const panel = el("drawer-copilot-panel");
+        const body = el("drawer-copilot-body");
+        el("drawer-copilot-badge").textContent = `${res.engine === "BYO_LLM_ADVISORY" ? "BYO-LLM" : "ADVISORY"}`;
+        body.replaceChildren();
+        const sumP = document.createElement("div");
+        sumP.textContent = res.executive_summary;
+        const chgP = document.createElement("div");
+        chgP.className = "cell-sub";
+        chgP.textContent = res.change_correlation_note;
+        const ul = document.createElement("ul");
+        ul.className = "copilot-steps";
+        for (const step of res.recommended_steps || []) {
+          const li = document.createElement("li");
+          li.textContent = step;
+          ul.appendChild(li);
+        }
+        body.append(sumP, chgP, ul);
+        if (res.suggested_guardrail) {
+          const grHint = document.createElement("div");
+          grHint.className = "cell-sub";
+          grHint.textContent = `Advisory Guardrail: ${res.suggested_guardrail.recommended_action_type} -> ${res.suggested_guardrail.target} (TTL ${res.suggested_guardrail.ttl_hours}h, Human Approval Required)`;
+          body.appendChild(grHint);
+        }
+        panel.classList.remove("hidden");
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("escalation-form").addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      try {
+        const created = await apiFetch("/api/v1/ops/escalation-policies", {
+          method: "POST",
+          body: JSON.stringify({
+            name: el("esc-name").value.trim(),
+            site_code: el("esc-site").value,
+            severity: el("esc-sev").value,
+            tier1_minutes: Number(el("esc-t1").value),
+            tier2_minutes: Number(el("esc-t2").value),
+            tier3_minutes: Number(el("esc-t3").value),
+            notify_channels: el("esc-channels").value.trim(),
+            is_enabled: true,
+          }),
+        });
+        el("escalation-form").reset();
+        showToast(`Escalation policy '${created.name}' saved.`);
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("user-create-form").addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      try {
+        const u = await apiFetch("/api/v1/auth/users", {
+          method: "POST",
+          body: JSON.stringify({
+            email: el("nu-email").value.trim(),
+            full_name: el("nu-name").value.trim(),
+            password: el("nu-pass").value,
+            role: el("nu-role").value,
+            site_code: el("nu-site").value,
+          }),
+        });
+        el("user-create-form").reset();
+        showToast(`Account ${u.email} (${u.role}) created.`);
         await refreshAllData();
       } catch (err) {
         showToast(err.message, true);

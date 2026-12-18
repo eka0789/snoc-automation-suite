@@ -1984,6 +1984,256 @@ class SnocAutomationSuiteTests(unittest.TestCase):
         missing_html_keys = sorted(html_keys - dict_keys)
         self.assertEqual(missing_html_keys, [], f"Missing i18n keys referenced by index.html: {missing_html_keys}")
 
+    def test_36_v7_analytics_overview_and_cmdb_topology_isolation(self) -> None:
+        with self.TestClient(self.app) as spv, self.TestClient(self.app) as mgr:
+            self._login(spv, "supervisor@transcosmos.local")
+            self._login(mgr, "manager@transcosmos.local")
+
+            an_spv = spv.get("/api/v1/analytics/overview")
+            self.assertEqual(an_spv.status_code, 200, an_spv.text)
+            data = an_spv.json()
+            self.assertEqual(data["site_scope"], "SEMARANG")
+            self.assertIn("dedup_comparison", data)
+            self.assertIn("by_domain", data)
+            self.assertIn("by_severity", data)
+            self.assertIn("sla_metrics", data)
+
+            # Semarang supervisor cannot query HQ_JAKARTA analytics or topology -> 403 IDOR
+            self.assertEqual(spv.get("/api/v1/analytics/overview?site=HQ_JAKARTA").status_code, 403)
+            self.assertEqual(spv.get("/api/v1/ops/topology?site=HQ_JAKARTA").status_code, 403)
+
+            topo_mgr = mgr.get("/api/v1/ops/topology")
+            self.assertEqual(topo_mgr.status_code, 200, topo_mgr.text)
+            tp = topo_mgr.json()
+            self.assertGreaterEqual(tp["node_count"], 4)
+            self.assertGreaterEqual(tp["edge_count"], 2)
+            layers = {n["layer"] for n in tp["nodes"]}
+            self.assertTrue({"GATEWAY", "APP", "DATABASE"}.issubset(layers))
+
+    def test_37_v7_live_yaml_editor_dry_run_and_rbac(self) -> None:
+        from pathlib import Path
+
+        wf_path = Path(__file__).resolve().parent.parent / "workflows" / "snoc_playbooks.yml"
+        original_yaml = wf_path.read_text(encoding="utf-8")
+        try:
+            with self.TestClient(self.app) as l1, self.TestClient(self.app) as spv, self.TestClient(self.app) as mgr:
+                self._login(l1, "l1.operator@transcosmos.local")
+                self._login(spv, "supervisor@transcosmos.local")
+                self._login(mgr, "manager@transcosmos.local")
+
+                # L1 & Supervisor cannot edit live YAML playbooks -> 403
+                self.assertEqual(l1.put("/api/v1/workflows", json={"raw_yaml": original_yaml}).status_code, 403)
+                self.assertEqual(spv.put("/api/v1/workflows", json={"raw_yaml": original_yaml}).status_code, 403)
+                self.assertEqual(l1.post("/api/v1/workflows/dry-run", json={"alert": {
+                    "source_type": "SOC", "source_tool": "Wazuh", "site_code": "SEMARANG",
+                    "host": "app-cx-smg-01", "rule_id": "WAZUH-100105", "rule_level": 13,
+                    "title": "Test", "raw_summary": "Test log",
+                }}).status_code, 403)
+
+                # Invalid YAML or disallowed step fails 422
+                bad = mgr.put("/api/v1/workflows", json={"raw_yaml": "workflows:\n  - id: bad\n    name: Bad\n    trigger: {}\n    steps: [rm_rf]\n"})
+                self.assertEqual(bad.status_code, 422)
+
+                # Dry-run succeeds for Supervisor without modifying file
+                dry = spv.post(
+                    "/api/v1/workflows/dry-run",
+                    json={
+                        "alert": {
+                            "source_type": "SOC",
+                            "source_tool": "Wazuh",
+                            "site_code": "SEMARANG",
+                            "host": "app-cx-smg-01",
+                            "src_ip": "198.51.100.77",
+                            "rule_id": "WAZUH-100105",
+                            "rule_level": 13,
+                            "title": "SSH brute-force",
+                            "raw_summary": "Failed password from 198.51.100.77",
+                        }
+                    },
+                )
+                self.assertEqual(dry.status_code, 200, dry.text)
+                self.assertTrue(dry.json()["dry_run"])
+                self.assertIn("wf-soc-bruteforce-enrich", dry.json()["matched_workflows"])
+
+                # Manager save valid YAML succeeds & writes audit log
+                saved = mgr.put("/api/v1/workflows", json={"raw_yaml": original_yaml})
+                self.assertEqual(saved.status_code, 200, saved.text)
+                self.assertEqual(saved.json()["status"], "saved")
+        finally:
+            wf_path.write_text(original_yaml, encoding="utf-8")
+
+    def test_38_v7_escalation_policy_crud_and_watchdog_tiering(self) -> None:
+        from datetime import timedelta
+        from backend.database import SessionLocal
+        from backend.models import Ticket
+
+        with self.TestClient(self.app) as l1, self.TestClient(self.app) as mgr:
+            self._login(l1, "l1.operator@transcosmos.local")
+            self._login(mgr, "manager@transcosmos.local")
+
+            # L1 cannot create policy -> 403
+            self.assertEqual(
+                l1.post(
+                    "/api/v1/ops/escalation-policies",
+                    json={"name": "Unauthorized", "site_code": "SEMARANG", "severity": "P1"},
+                ).status_code,
+                403,
+            )
+
+            # Invalid threshold order (t1 > t2) -> 422
+            bad_order = mgr.post(
+                "/api/v1/ops/escalation-policies",
+                json={"name": "Bad", "site_code": "SEMARANG", "severity": "P1", "tier1_minutes": 20, "tier2_minutes": 10, "tier3_minutes": 30},
+            )
+            self.assertEqual(bad_order.status_code, 422)
+
+            created = mgr.post(
+                "/api/v1/ops/escalation-policies",
+                json={
+                    "name": "Semarang P1 Immediate Escalation",
+                    "site_code": "SEMARANG",
+                    "severity": "P1",
+                    "tier1_minutes": 1,
+                    "tier2_minutes": 2,
+                    "tier3_minutes": 3,
+                    "notify_channels": "TEAMS,TELEGRAM",
+                },
+            )
+            self.assertEqual(created.status_code, 201, created.text)
+            pid = created.json()["id"]
+
+            # Backdate one OPEN P1 ticket at SEMARANG so watchdog escalates it to Tier 3
+            db = SessionLocal()
+            try:
+                t = db.query(Ticket).filter(Ticket.site_code == "SEMARANG", Ticket.severity == "P1", Ticket.status == "OPEN").first()
+                if not t:
+                    t = Ticket(
+                        ticket_code="INC-2026-9901",
+                        site_code="SEMARANG",
+                        client_vlan="VLAN-10-ClientA",
+                        host="app-cx-smg-01",
+                        title="Simulated Unacked P1",
+                        category="SNOC_CORRELATED",
+                        severity="P1",
+                        status="OPEN",
+                        dedup_key="test-esc-p1",
+                        event_count=1,
+                        asset_owner="App Lead",
+                        runbook_ref="RB-SNOC-01",
+                        sla_minutes=15,
+                    )
+                    db.add(t)
+                    db.flush()
+                t.created_at = t.created_at - timedelta(minutes=10)
+                t.escalation_level = 0
+                t_code = t.ticket_code
+                db.commit()
+            finally:
+                db.close()
+
+            wd = mgr.post("/api/v1/ops/watchdog/run")
+            self.assertEqual(wd.status_code, 200, wd.text)
+            self.assertGreaterEqual(wd.json()["tier_escalations_triggered"], 1)
+            self.assertTrue(any(e["ticket_code"] == t_code and e["tier"] == 3 for e in wd.json()["tier_escalations"]))
+
+            self.assertEqual(mgr.delete(f"/api/v1/ops/escalation-policies/{pid}").status_code, 200)
+
+    def test_39_v7_advisory_copilot_and_cross_site_idor(self) -> None:
+        with self.TestClient(self.app) as spv, self.TestClient(self.app) as hq:
+            self._login(spv, "supervisor@transcosmos.local")
+            self._login(hq, "hq.operator@transcosmos.local")
+
+            # Seed correlated ticket in SEMARANG
+            spv.post("/api/v1/simulator/run/case2_snoc_correlation")
+            tlist = spv.get("/api/v1/tickets").json()
+            self.assertGreaterEqual(len(tlist), 1)
+            tid = tlist[0]["id"]
+
+            # Cross-site HQ user blocked from SEMARANG copilot -> 403
+            self.assertEqual(hq.post(f"/api/v1/tickets/{tid}/copilot-triage").status_code, 403)
+
+            res = spv.post(f"/api/v1/tickets/{tid}/copilot-triage")
+            self.assertEqual(res.status_code, 200, res.text)
+            body = res.json()
+            self.assertTrue(body["advisory_only"])
+            self.assertFalse(body["auto_block_executed"])
+            self.assertEqual(body["ticket_id"], tid)
+            self.assertGreaterEqual(len(body["recommended_steps"]), 2)
+
+    def test_40_v7_active_sessions_revoke_and_oidc_exchange(self) -> None:
+        from datetime import datetime, timezone
+        import jwt as pyjwt
+
+        with self.TestClient(self.app) as spv, self.TestClient(self.app) as mgr, self.TestClient(self.app) as anon:
+            self._login(spv, "supervisor@transcosmos.local")
+            self._login(mgr, "manager@transcosmos.local")
+
+            self.assertEqual(spv.get("/api/v1/auth/sessions").status_code, 403)
+            sessions = mgr.get("/api/v1/auth/sessions")
+            self.assertEqual(sessions.status_code, 200, sessions.text)
+            self.assertTrue(any(s["email"] == "supervisor@transcosmos.local" for s in sessions.json()))
+
+            spv_id = next(s["user_id"] for s in sessions.json() if s["email"] == "supervisor@transcosmos.local")
+            rev = mgr.post(f"/api/v1/auth/users/{spv_id}/revoke-sessions")
+            self.assertEqual(rev.status_code, 200, rev.text)
+
+            # Supervisor refresh fails after manager revoked all sessions
+            self.assertEqual(spv.post("/api/v1/auth/refresh").status_code, 401)
+
+            # OIDC disabled -> fail closed 503
+            self.assertEqual(anon.post("/api/v1/auth/oidc/exchange", json={"id_token": "dummy.jwt.token.value"}).status_code, 503)
+
+            # When OIDC enabled, valid signed token maps group -> role & authenticates user
+            prev = (os.environ.get("SNOC_OIDC_ENABLED"), os.environ.get("SNOC_OIDC_ISSUER_URL"), os.environ.get("SNOC_OIDC_CLIENT_ID"))
+            try:
+                os.environ["SNOC_OIDC_ENABLED"] = "true"
+                os.environ["SNOC_OIDC_ISSUER_URL"] = "https://sso.transcosmos.local"
+                os.environ["SNOC_OIDC_CLIENT_ID"] = "snoc-flow-client"
+                self.get_settings.cache_clear()
+
+                tok = pyjwt.encode(
+                    {
+                        "email": "sso.analyst@transcosmos.local",
+                        "name": "SSO Analyst",
+                        "groups": ["SNOC-Supervisors"],
+                        "site_code": "SEMARANG",
+                        "iss": "https://sso.transcosmos.local",
+                        "aud": "snoc-flow-client",
+                        "exp": int(datetime.now(timezone.utc).timestamp()) + 300,
+                    },
+                    os.environ["SNOC_JWT_SECRET"],
+                    algorithm="HS256",
+                )
+                ok = anon.post("/api/v1/auth/oidc/exchange", json={"id_token": tok})
+                self.assertEqual(ok.status_code, 200, ok.text)
+                self.assertEqual(ok.json()["user"]["role"], "SUPERVISOR")
+            finally:
+                for key, val in zip(("SNOC_OIDC_ENABLED", "SNOC_OIDC_ISSUER_URL", "SNOC_OIDC_CLIENT_ID"), prev):
+                    if val is None:
+                        os.environ.pop(key, None)
+                    else:
+                        os.environ[key] = val
+                self.get_settings.cache_clear()
+
+    def test_41_v7_monitoring_assets_and_ci_config_valid(self) -> None:
+        from pathlib import Path
+        import yaml
+
+        root_dir = Path(__file__).resolve().parent.parent
+        prom = yaml.safe_load((root_dir / "deploy" / "monitoring" / "prometheus-alerts.yml").read_text(encoding="utf-8"))
+        self.assertIn("groups", prom)
+        self.assertGreaterEqual(len(prom["groups"][0]["rules"]), 5)
+
+        graf = json.loads((root_dir / "deploy" / "monitoring" / "grafana-snoc-dashboard.json").read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(graf["panels"]), 8)
+
+        ci = yaml.safe_load((root_dir / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+        self.assertIn("postgres-redis-integration", ci["jobs"])
+        with self.TestClient(self.app) as anon:
+            metrics_resp = anon.get("/metrics")
+            self.assertEqual(metrics_resp.status_code, 200)
+            self.assertIn("snoc_monitors_down", metrics_resp.text)
+
 
 if __name__ == "__main__":
     unittest.main()

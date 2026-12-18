@@ -17,6 +17,7 @@ from backend.models import (
     ChangeRecord,
     ConnectorEndpoint,
     DecisionLedgerEntry,
+    EscalationPolicy,
     ShadowAssetFinding,
     ShiftHandover,
     ShiftRosterEntry,
@@ -624,5 +625,33 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                     ),
                 ]
             )
+
+    if db.scalar(select(func.count(EscalationPolicy.id))) == 0:
+        db.add_all(
+            [
+                EscalationPolicy(
+                    name="P1 Critical Fast-Track Escalation",
+                    site_code="ALL",
+                    severity="P1",
+                    tier1_minutes=5,
+                    tier2_minutes=15,
+                    tier3_minutes=30,
+                    notify_channels="TEAMS,TELEGRAM,EMAIL_SMTP",
+                    is_enabled=True,
+                    updated_by="manager@transcosmos.local",
+                ),
+                EscalationPolicy(
+                    name="P2 Operational SLA Escalation",
+                    site_code="ALL",
+                    severity="P2",
+                    tier1_minutes=15,
+                    tier2_minutes=30,
+                    tier3_minutes=60,
+                    notify_channels="TEAMS,TELEGRAM",
+                    is_enabled=True,
+                    updated_by="manager@transcosmos.local",
+                ),
+            ]
+        )
 
     db.commit()

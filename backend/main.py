@@ -36,6 +36,7 @@ from backend.routers.fullstack_router import router as fullstack_router
 from backend.routers.guardrail_router import router as guardrail_router
 from backend.routers.ops_router import router as ops_router
 from backend.routers.snoc_router import router as snoc_router
+from backend.routers.v7_router import router as v7_router
 from backend.seed import seed_demo_data
 from backend.services.enterprise_service import verify_service_api_key
 from backend.services.ingest_queue import get_queue_depth
@@ -92,7 +93,7 @@ async def lifespan(_app: FastAPI):
 _settings = get_settings()
 app = FastAPI(
     title="SNOC-Flow Automation Suite",
-    version="6.0.0",
+    version="7.0.0",
     docs_url=None if _settings.is_production else "/api/docs",
     openapi_url=None if _settings.is_production else "/openapi.json",
     redoc_url=None,
@@ -103,7 +104,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_settings.cors_origin_list,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=[
         "Authorization",
         "Content-Type",
@@ -116,7 +117,7 @@ app.add_middleware(
 )
 
 _CSRF_EXEMPT_PREFIXES = ("/api/v1/ingest/",)
-_CSRF_EXEMPT_PATHS = {"/api/v1/auth/login", "/api/v1/ingest/alert"}
+_CSRF_EXEMPT_PATHS = {"/api/v1/auth/login", "/api/v1/auth/oidc/exchange", "/api/v1/ingest/alert"}
 
 
 @app.middleware("http")
@@ -303,6 +304,7 @@ app.include_router(ops_router)
 app.include_router(fullstack_router)
 app.include_router(enterprise_router)
 app.include_router(connector_router)
+app.include_router(v7_router)
 
 if FRONTEND_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")

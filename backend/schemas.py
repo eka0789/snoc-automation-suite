@@ -159,6 +159,7 @@ class TicketOut(BaseModel):
     runbook_ref: str
     sla_minutes: int
     sla_breached: bool
+    escalation_level: int = 0
     correlation_summary: Optional[str]
     enrichment_json: Optional[str]
     acknowledged_by: Optional[str]
@@ -614,3 +615,53 @@ class ItsmSyncIn(StrictInModel):
     external_id: str = Field(..., min_length=2, max_length=64)
     external_status: Literal["OPEN", "IN_PROGRESS", "MITIGATED", "RESOLVED", "CLOSED", "DONE"]
     note: Optional[str] = Field(default=None, max_length=500)
+
+
+class WorkflowUpdateIn(StrictInModel):
+    raw_yaml: str = Field(..., min_length=15, max_length=32000)
+
+
+class WorkflowDryRunIn(StrictInModel):
+    alert: CustomAlertSimIn
+    raw_yaml: Optional[str] = Field(default=None, max_length=32000)
+
+
+class EscalationPolicyCreateIn(StrictInModel):
+    name: str = Field(..., min_length=3, max_length=120)
+    site_code: Literal["SEMARANG", "HQ_JAKARTA", "ALL"] = "ALL"
+    severity: Literal["P1", "P2", "P3", "P4"] = "P1"
+    tier1_minutes: int = Field(default=5, ge=1, le=240)
+    tier2_minutes: int = Field(default=15, ge=2, le=480)
+    tier3_minutes: int = Field(default=30, ge=3, le=1440)
+    notify_channels: str = Field(default="TEAMS,TELEGRAM,EMAIL_SMTP", min_length=2, max_length=120)
+    is_enabled: bool = True
+
+
+class EscalationPolicyUpdateIn(StrictInModel):
+    name: Optional[str] = Field(default=None, min_length=3, max_length=120)
+    tier1_minutes: Optional[int] = Field(default=None, ge=1, le=240)
+    tier2_minutes: Optional[int] = Field(default=None, ge=2, le=480)
+    tier3_minutes: Optional[int] = Field(default=None, ge=3, le=1440)
+    notify_channels: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    is_enabled: Optional[bool] = None
+
+
+class EscalationPolicyOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    site_code: str
+    severity: str
+    tier1_minutes: int
+    tier2_minutes: int
+    tier3_minutes: int
+    notify_channels: str
+    is_enabled: bool
+    updated_by: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class OidcExchangeIn(StrictInModel):
+    id_token: str = Field(..., min_length=16, max_length=4096)

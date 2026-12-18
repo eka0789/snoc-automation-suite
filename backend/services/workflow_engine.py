@@ -10,13 +10,24 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from backend.adapters.enrichment_adapters import NocAutoDiagnosticAdapter, ThreatIntelAdapter
+from backend.models import User
 from backend.repositories.snoc_repo import SnocRepository
 from backend.schemas import WebhookAlertIn
 
 WORKFLOW_FILE = Path(__file__).resolve().parent.parent.parent / "workflows" / "snoc_playbooks.yml"
+ALLOWED_WORKFLOW_STEPS = {"threat_intel_lookup", "noc_readonly_diagnostics", "historical_ledger_recall"}
+ALLOWED_GUARDRAIL_ACTIONS = {
+    "BLOCK_IP_FORTIGATE",
+    "BLOCK_IP_MIKROTIK",
+    "BLOCK_IP_CLOUDFLARE_WAF",
+    "ISOLATE_CLOUD_INSTANCE",
+    "ISOLATE_HOST_EDR",
+    "DISABLE_AD_ACCOUNT",
+}
 
 
 def get_raw_yaml() -> str:
@@ -34,9 +45,9 @@ def load_workflows() -> list[dict[str, Any]]:
     return [wf for wf in parsed.get("workflows", []) if wf.get("enabled", True)]
 
 
-def evaluate_workflows(db: Session, payload: WebhookAlertIn) -> dict[str, Any]:
+def evaluate_workflows(db: Session, payload: WebhookAlertIn, workflows_override: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Match alert against YAML workflows and run enrichment / recall steps."""
-    workflows = load_workflows()
+    workflows = workflows_override if workflows_override is not None else load_workflows()
     repo = SnocRepository(db)
 
     matched_ids: list[str] = []
@@ -97,4 +108,109 @@ def evaluate_workflows(db: Session, payload: WebhookAlertIn) -> dict[str, Any]:
         "noc_diagnostics": noc_diagnostics,
         "historical_guidance": historical_guidance,
         "guardrail_proposal_spec": guardrail_proposal_spec,
+    }
+
+
+def validate_workflows_yaml(raw_yaml: str) -> list[dict[str, Any]]:
+    """Parse and strictly validate SNOC playbook YAML structure before save or dry-run."""
+    code_422 = getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422)
+    try:
+        parsed = yaml.safe_load(raw_yaml)
+    except yaml.YAMLError as exc:
+        raise HTTPException(status_code=code_422, detail=f"Sintaks YAML tidak valid: {exc}") from exc
+
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("workflows"), list):
+        raise HTTPException(status_code=code_422, detail="YAML harus berupa object dengan daftar 'workflows'")
+
+    seen_ids: set[str] = set()
+    enabled_workflows: list[dict[str, Any]] = []
+    for idx, wf in enumerate(parsed["workflows"]):
+        if not isinstance(wf, dict):
+            raise HTTPException(status_code=code_422, detail=f"Workflow index #{idx} harus berupa object")
+        wf_id = str(wf.get("id", "")).strip()
+        wf_name = str(wf.get("name", "")).strip()
+        if not wf_id or not wf_name:
+            raise HTTPException(status_code=code_422, detail=f"Workflow #{idx} wajib memiliki 'id' dan 'name'")
+        if wf_id in seen_ids:
+            raise HTTPException(status_code=code_422, detail=f"Duplikat workflow id: {wf_id}")
+        seen_ids.add(wf_id)
+
+        trig = wf.get("trigger")
+        if not isinstance(trig, dict):
+            raise HTTPException(status_code=code_422, detail=f"Workflow '{wf_id}' wajib memiliki section 'trigger'")
+        src_type = trig.get("source_type")
+        if src_type and src_type not in {"NOC", "SOC"}:
+            raise HTTPException(status_code=code_422, detail=f"Workflow '{wf_id}': source_type harus NOC atau SOC")
+        min_level = int(trig.get("min_level", 1))
+        if min_level < 1 or min_level > 15:
+            raise HTTPException(status_code=code_422, detail=f"Workflow '{wf_id}': min_level harus antara 1 dan 15")
+
+        steps = wf.get("steps") or []
+        if not isinstance(steps, list) or any(s not in ALLOWED_WORKFLOW_STEPS for s in steps):
+            raise HTTPException(
+                status_code=code_422,
+                detail=f"Workflow '{wf_id}': steps hanya boleh berisi {sorted(ALLOWED_WORKFLOW_STEPS)}",
+            )
+
+        g_act = wf.get("guarded_action")
+        if g_act is not None:
+            if not isinstance(g_act, dict):
+                raise HTTPException(status_code=code_422, detail=f"Workflow '{wf_id}': guarded_action harus object")
+            act_type = g_act.get("action_type", "BLOCK_IP_FORTIGATE")
+            if act_type not in ALLOWED_GUARDRAIL_ACTIONS:
+                raise HTTPException(status_code=code_422, detail=f"Workflow '{wf_id}': action_type '{act_type}' tidak diizinkan")
+            ttl = int(g_act.get("ttl_hours", 4))
+            if ttl < 1 or ttl > 72:
+                raise HTTPException(status_code=code_422, detail=f"Workflow '{wf_id}': ttl_hours harus antara 1 dan 72")
+
+        if wf.get("enabled", True):
+            enabled_workflows.append(wf)
+
+    return enabled_workflows
+
+
+def save_workflows_yaml(
+    db: Session,
+    raw_yaml: str,
+    actor: User,
+    request_id: str,
+    target_path: Path = WORKFLOW_FILE,
+) -> dict[str, Any]:
+    """Validate and atomically persist updated playbooks YAML (Manager only) with audit trail."""
+    enabled_workflows = validate_workflows_yaml(raw_yaml)
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = target_path.with_suffix(".yml.tmp")
+    normalized = raw_yaml.rstrip() + "\n"
+    tmp_path.write_text(normalized, encoding="utf-8")
+    tmp_path.replace(target_path)
+
+    SnocRepository(db).write_audit_log(
+        request_id=request_id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        site_code=actor.site_code,
+        action="PLAYBOOK_YAML_UPDATED",
+        resource_type="WORKFLOW_YAML",
+        resource_id=target_path.name,
+        outcome="SUCCESS",
+        details={"enabled_workflows": [w["id"] for w in enabled_workflows], "bytes": len(normalized)},
+    )
+    db.commit()
+    return {"status": "saved", "workflows": enabled_workflows, "raw_yaml": normalized}
+
+
+def dry_run_workflows(db: Session, payload: WebhookAlertIn, raw_yaml: str | None = None) -> dict[str, Any]:
+    """Evaluate sample alert against candidate or live YAML playbooks with zero DB mutations."""
+    workflows_override = validate_workflows_yaml(raw_yaml) if raw_yaml and raw_yaml.strip() else None
+    evaluation = evaluate_workflows(db, payload, workflows_override=workflows_override)
+    return {
+        "dry_run": True,
+        "alert": {
+            "site_code": payload.site_code,
+            "host": payload.host,
+            "source_type": payload.source_type,
+            "rule_id": payload.rule_id,
+            "rule_level": payload.rule_level,
+        },
+        **evaluation,
     }

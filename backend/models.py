@@ -95,6 +95,7 @@ class Ticket(Base):
     runbook_ref: Mapped[str] = mapped_column(String(120), nullable=False)
     sla_minutes: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
     sla_breached: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    escalation_level: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     correlation_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     enrichment_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     acknowledged_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
@@ -443,5 +444,24 @@ class ConnectorEndpoint(Base):
     last_health_message: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     last_tested_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_by: Mapped[str] = mapped_column(String(120), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class EscalationPolicy(Base):
+    """Time-based tiered escalation rule (L1 -> L2 -> Supervisor -> Manager) per site and severity."""
+
+    __tablename__ = "escalation_policies"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    site_code: Mapped[str] = mapped_column(String(32), default="ALL", nullable=False, index=True)
+    severity: Mapped[str] = mapped_column(String(8), nullable=False)  # P1 | P2 | P3 | P4
+    tier1_minutes: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+    tier2_minutes: Mapped[int] = mapped_column(Integer, default=15, nullable=False)
+    tier3_minutes: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
+    notify_channels: Mapped[str] = mapped_column(String(120), default="TEAMS,TELEGRAM", nullable=False)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    updated_by: Mapped[str] = mapped_column(String(120), default="system@transcosmos.local", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)

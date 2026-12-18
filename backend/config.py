@@ -85,6 +85,11 @@ class Settings(BaseSettings):
     snoc_mikrotik_username: str = Field(default="")
     snoc_mikrotik_password: str = Field(default="")
 
+    # v7.0 Advisory AI Triage Copilot (optional BYO-LLM endpoint; deterministic offline fallback default)
+    snoc_copilot_llm_url: str = Field(default="")
+    snoc_copilot_llm_api_key: str = Field(default="")
+    snoc_copilot_llm_model: str = Field(default="gpt-4o-mini")
+
     @field_validator("snoc_jwt_secret", "snoc_webhook_hmac_secret")
     @classmethod
     def reject_placeholder_secrets(cls, value: str) -> str:

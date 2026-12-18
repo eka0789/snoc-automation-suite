@@ -1358,7 +1358,8 @@ body.wallboard-mode .kpi-value {
 
 /* Responsive Breakpoints (375px - 1520px) */
 @media (max-width: 1520px) {
-  #tab-guardrails .two-col-grid {
+  #tab-guardrails .two-col-grid,
+  #tab-admin .two-col-grid {
     grid-template-columns: 1fr;
   }
 }
@@ -1479,5 +1480,147 @@ body.wallboard-mode .kpi-value {
     animation-iteration-count: 1 !important;
     transition-duration: 150ms !important;
     transition-property: opacity, background-color, border-color, color !important;
+  }
+}
+
+/* v7.0 Boot Loader (Zero-CLS Auth Gate), SVG Analytics, CMDB Topology, YAML Editor & Copilot */
+.boot-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 250;
+  display: grid;
+  place-items: center;
+  background: var(--bg-canvas);
+}
+
+.boot-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 22px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+
+.boot-label {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.analytics-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.svg-charts-stack,
+.topology-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.analytics-svg,
+.topology-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.svg-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  fill: var(--text-primary);
+}
+
+.svg-sub,
+.svg-label,
+.topo-meta {
+  font-size: 10px;
+  fill: var(--text-muted);
+}
+
+.svg-val {
+  font-size: 10.5px;
+  font-weight: 700;
+  fill: var(--text-primary);
+}
+
+.svg-track {
+  fill: var(--bg-surface-subtle);
+}
+
+.svg-axis {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.svg-bar-primary { fill: var(--accent-primary); }
+.svg-bar-info { fill: var(--status-info); }
+.svg-bar-warn { fill: var(--status-warn); }
+.svg-bar-danger { fill: var(--status-danger); }
+.svg-bar-success { fill: var(--status-success); }
+
+.topo-edge {
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+}
+
+.topo-edge-wan {
+  stroke: var(--accent-primary);
+  stroke-width: 1.6;
+  stroke-dasharray: 5 4;
+}
+
+.topo-node {
+  cursor: pointer;
+}
+
+.topo-box {
+  fill: var(--bg-surface-subtle);
+  stroke-width: 1.5;
+}
+
+.topo-node-ok { stroke: var(--status-success); }
+.topo-node-warn { stroke: var(--status-warn); }
+.topo-node-crit { stroke: var(--status-danger); }
+
+.topo-dot-healthy { fill: var(--status-success); }
+.topo-dot-warning { fill: var(--status-warn); }
+.topo-dot-critical { fill: var(--status-danger); }
+
+.topo-name {
+  font-size: 10.5px;
+  font-weight: 700;
+  fill: var(--text-primary);
+}
+
+.yaml-editor-textarea {
+  width: 100%;
+  min-height: 290px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: #0b1222;
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.copilot-card {
+  border-left: 3px solid var(--accent-primary);
+}
+
+.copilot-steps {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 1120px) {
+  .analytics-grid {
+    grid-template-columns: 1fr;
   }
 }

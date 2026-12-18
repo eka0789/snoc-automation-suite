@@ -23,6 +23,8 @@ from backend.schemas import (
     MaintenanceWindowOut,
     NotificationLogOut,
     WebhookAlertIn,
+    WorkflowDryRunIn,
+    WorkflowUpdateIn,
 )
 from backend.security import enforce_site_access, get_current_user, require_roles
 from backend.services.ledger_service import (
@@ -39,7 +41,7 @@ from backend.services.ops_audit_service import (
 from backend.services.simulator_service import reset_demo_environment, run_simulation
 from backend.services.snoc_engine import ingest_alert
 from backend.services.watchdog_service import replay_dlq_event, run_watchdog_cycle
-from backend.services.workflow_engine import get_raw_yaml, load_workflows
+from backend.services.workflow_engine import dry_run_workflows, get_raw_yaml, load_workflows, save_workflows_yaml
 
 router = APIRouter(prefix="/api/v1", tags=["operations"])
 
@@ -212,6 +214,28 @@ def list_declarative_workflows(current_user: User = Depends(get_current_user)) -
         "workflows": load_workflows(),
         "raw_yaml": get_raw_yaml(),
     }
+
+
+@router.put("/workflows")
+def update_declarative_workflows(
+    payload: WorkflowUpdateIn,
+    request: Request,
+    manager: User = Depends(require_roles("MANAGER")),
+    db: Session = Depends(get_db),
+) -> dict:
+    request_id = getattr(request.state, "request_id", "wf-save")
+    return save_workflows_yaml(db, payload.raw_yaml, manager, request_id)
+
+
+@router.post("/workflows/dry-run")
+def test_declarative_workflows(
+    payload: WorkflowDryRunIn,
+    current_user: User = Depends(require_roles("SUPERVISOR", "MANAGER")),
+    db: Session = Depends(get_db),
+) -> dict:
+    enforce_site_access(current_user, payload.alert.site_code)
+    alert_in = WebhookAlertIn(external_id="DRYRUN-PREVIEW", **payload.alert.model_dump())
+    return dry_run_workflows(db, alert_in, raw_yaml=payload.raw_yaml)
 
 
 @router.get("/ops/maintenance", response_model=list[MaintenanceWindowOut])

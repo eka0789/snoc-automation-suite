@@ -1,0 +1,72 @@
+# SNOC-Flow Prometheus Scrape & Alerting Rules
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+scrape_configs:
+  - job_name: "snoc-flow"
+    metrics_path: /metrics
+    scheme: https
+    bearer_token_file: /etc/snoc/metrics_token
+    static_configs:
+      - targets: ["snoc-api:8000"]
+
+rule_files:
+  - /etc/prometheus/rules/snoc_alerts.yml
+
+groups:
+  - name: snoc_flow_operational_alerts
+    rules:
+      - alert: SnocSyntheticMonitorDown
+        expr: snoc_monitors_down > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Full-stack synthetic monitor DOWN or DEGRADED"
+          description: "{{ $value }} monitored HTTP/TCP/SSL/K8s targets are unhealthy."
+
+      - alert: SnocDeadLetterQueueBacklog
+        expr: snoc_dlq_pending > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pending events in SNOC Dead-Letter Queue"
+          description: "{{ $value }} outbound dispatches failed into DLQ and require replay."
+
+      - alert: SnocHighOpenTicketBacklog
+        expr: snoc_open_tickets >= 15
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High unresolved SNOC incident volume"
+          description: "{{ $value }} incidents remain open across monitored sites."
+
+      - alert: SnocCriticalHighCveOpen
+        expr: snoc_vulns_open_critical_high > 0
+        for: 15m
+        labels:
+          severity: high
+        annotations:
+          summary: "Open Critical/High CVE findings pending remediation"
+          description: "{{ $value }} Critical/High vulnerabilities require patching within SLA."
+
+      - alert: SnocCapaOverdue
+        expr: snoc_capa_overdue > 0
+        for: 30m
+        labels:
+          severity: high
+        annotations:
+          summary: "ISO 9001/27001 CAPA action overdue"
+          description: "{{ $value }} CAPA items have passed their target completion date."
+
+      - alert: SnocUnmanagedShadowItDetected
+        expr: snoc_shadow_assets_unmanaged > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Unmanaged Shadow IT asset emitting telemetry"
+          description: "{{ $value }} hosts are emitting alerts without CMDB registration."
