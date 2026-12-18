@@ -111,6 +111,10 @@ def cmd_check_config(args: argparse.Namespace) -> int:
             issues.append("RPO dan RTO belum ditetapkan.")
         if settings.snoc_audit_retention_days < 365:
             issues.append("Retensi audit direkomendasikan minimal 365 hari sesuai kebijakan organisasi.")
+        if settings.snoc_oidc_enabled and not settings.snoc_oidc_jwks_url.strip():
+            issues.append("SNOC_OIDC_JWKS_URL wajib diisi saat SNOC_OIDC_ENABLED=true di production.")
+        if not settings.snoc_connector_enc_key.strip():
+            issues.append("SNOC_CONNECTOR_ENC_KEY wajib diisi dengan Fernet key agar credential connector terenkripsi stabil.")
 
     report = {
         "app_env": settings.snoc_app_env,
@@ -178,6 +182,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_check = sub.add_parser("check-config", help="Audit kesiapan konfigurasi environment")
     p_check.add_argument("--strict-prod", action="store_true", help="Exit 2 jika ada temuan konfigurasi production")
+    p_ready = sub.add_parser("check-readiness", help="Alias check-config untuk audit kesiapan environment")
+    p_ready.add_argument("--strict-prod", action="store_true", help="Exit 2 jika ada temuan konfigurasi production")
     p_verify = sub.add_parser("verify-audit", help="Verifikasi integritas chain audit log")
     p_verify.set_defaults()
     p_export = sub.add_parser("export-audit-worm", help="Ekspor arsip WORM JSONL audit log + manifest SHA-256")
@@ -192,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_create_admin(args)
     if args.command == "reset-password":
         return cmd_reset_password(args)
-    if args.command == "check-config":
+    if args.command in {"check-config", "check-readiness"}:
         return cmd_check_config(args)
     if args.command == "verify-audit":
         return cmd_verify_audit(args)

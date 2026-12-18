@@ -1,4 +1,4 @@
-# Production Compose Stack: Nginx TLS + SNOC-Flow API + Dedicated Watchdog Worker + PostgreSQL 16 + Redis 7 + RabbitMQ
+# Production Compose Stack: Nginx TLS + SNOC-Flow API + Dedicated Watchdog Worker + PostgreSQL 16 + Redis 7
 # Seluruh secret wajib disuplai via environment file (.env) sebelum deployment.
 
 services:
@@ -31,19 +31,6 @@ services:
       timeout: 3s
       retries: 5
 
-  rabbitmq:
-    image: rabbitmq:3.13-management-alpine
-    container_name: snoc-prod-rabbitmq
-    restart: unless-stopped
-    environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-snoc_broker}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
-    healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "ping"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-
   snoc-flow:
     build:
       context: .
@@ -55,8 +42,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
     cap_drop:
       - ALL
     security_opt:
@@ -65,12 +50,15 @@ services:
     cpus: "1.0"
     expose:
       - "8000"
+    volumes:
+      - snoc_workflows:/app/workflows
     command: ["sh", "-c", "python -m alembic upgrade head && uvicorn backend.main:app --host 0.0.0.0 --port 8000 --workers 2 --proxy-headers"]
     environment:
       SNOC_APP_ENV: production
       SNOC_JWT_SECRET: ${SNOC_JWT_SECRET:?Set SNOC_JWT_SECRET min 32 chars}
       SNOC_WEBHOOK_HMAC_SECRET: ${SNOC_WEBHOOK_HMAC_SECRET:?Set SNOC_WEBHOOK_HMAC_SECRET min 24 chars}
       SNOC_WEBHOOK_SECRETS_JSON: ${SNOC_WEBHOOK_SECRETS_JSON:-}
+      SNOC_CONNECTOR_ENC_KEY: ${SNOC_CONNECTOR_ENC_KEY:?Set SNOC_CONNECTOR_ENC_KEY Fernet key}
       SNOC_METRICS_TOKEN: ${SNOC_METRICS_TOKEN:?Set SNOC_METRICS_TOKEN untuk endpoint /metrics}
       SNOC_DB_URL: postgresql+psycopg://${POSTGRES_USER:-snoc_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-snoc_prod}
       SNOC_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
@@ -88,13 +76,42 @@ services:
       SNOC_EXECUTION_MODE: ${SNOC_EXECUTION_MODE:-DRY_RUN}
       SNOC_ENFORCE_FOUR_EYES: ${SNOC_ENFORCE_FOUR_EYES:-true}
       SNOC_WATCHDOG_INTERVAL_SECONDS: "0"
+      SNOC_INGEST_QUEUE_MODE: ${SNOC_INGEST_QUEUE_MODE:-SYNC}
+      SNOC_CHANGE_CORRELATION_MINUTES: ${SNOC_CHANGE_CORRELATION_MINUTES:-30}
+      SNOC_OIDC_ENABLED: ${SNOC_OIDC_ENABLED:-false}
+      SNOC_OIDC_ISSUER_URL: ${SNOC_OIDC_ISSUER_URL:-}
+      SNOC_OIDC_CLIENT_ID: ${SNOC_OIDC_CLIENT_ID:-}
+      SNOC_OIDC_JWKS_URL: ${SNOC_OIDC_JWKS_URL:-}
+      SNOC_OIDC_ROLE_CLAIM: ${SNOC_OIDC_ROLE_CLAIM:-groups}
+      SNOC_OIDC_GROUP_MAP_JSON: ${SNOC_OIDC_GROUP_MAP_JSON:-}
       SNOC_GLPI_API_URL: ${SNOC_GLPI_API_URL:-}
       SNOC_GLPI_APP_TOKEN: ${SNOC_GLPI_APP_TOKEN:-}
       SNOC_GLPI_USER_TOKEN: ${SNOC_GLPI_USER_TOKEN:-}
       SNOC_FORTIGATE_API_URL: ${SNOC_FORTIGATE_API_URL:-}
       SNOC_FORTIGATE_API_TOKEN: ${SNOC_FORTIGATE_API_TOKEN:-}
+      SNOC_FORTIGATE_VDOM: ${SNOC_FORTIGATE_VDOM:-root}
+      SNOC_FORTIGATE_BLOCK_GROUP: ${SNOC_FORTIGATE_BLOCK_GROUP:-SNOC_AUTO_BLOCK_GRP}
       SNOC_CHATOPS_WEBHOOK_URL: ${SNOC_CHATOPS_WEBHOOK_URL:-}
       SNOC_CHATOPS_FORMAT: ${SNOC_CHATOPS_FORMAT:-TEAMS}
+      SNOC_TELEGRAM_BOT_TOKEN: ${SNOC_TELEGRAM_BOT_TOKEN:-}
+      SNOC_TELEGRAM_CHAT_ID: ${SNOC_TELEGRAM_CHAT_ID:-}
+      SNOC_CLOUDFLARE_API_TOKEN: ${SNOC_CLOUDFLARE_API_TOKEN:-}
+      SNOC_CLOUDFLARE_ZONE_ID: ${SNOC_CLOUDFLARE_ZONE_ID:-}
+      SNOC_MIKROTIK_API_URL: ${SNOC_MIKROTIK_API_URL:-}
+      SNOC_MIKROTIK_USERNAME: ${SNOC_MIKROTIK_USERNAME:-}
+      SNOC_MIKROTIK_PASSWORD: ${SNOC_MIKROTIK_PASSWORD:-}
+      SNOC_ABUSEIPDB_API_URL: ${SNOC_ABUSEIPDB_API_URL:-}
+      SNOC_ABUSEIPDB_API_KEY: ${SNOC_ABUSEIPDB_API_KEY:-}
+      SNOC_COPILOT_LLM_URL: ${SNOC_COPILOT_LLM_URL:-}
+      SNOC_COPILOT_LLM_API_KEY: ${SNOC_COPILOT_LLM_API_KEY:-}
+      SNOC_COPILOT_LLM_MODEL: ${SNOC_COPILOT_LLM_MODEL:-gpt-4o-mini}
+      SNOC_SMTP_HOST: ${SNOC_SMTP_HOST:-}
+      SNOC_SMTP_PORT: ${SNOC_SMTP_PORT:-587}
+      SNOC_SMTP_USE_TLS: ${SNOC_SMTP_USE_TLS:-true}
+      SNOC_SMTP_USERNAME: ${SNOC_SMTP_USERNAME:-}
+      SNOC_SMTP_PASSWORD: ${SNOC_SMTP_PASSWORD:-}
+      SNOC_SMTP_FROM_EMAIL: ${SNOC_SMTP_FROM_EMAIL:-snoc-alerts@transcosmos.local}
+      SNOC_SMTP_TO_EMAILS: ${SNOC_SMTP_TO_EMAILS:-}
 
   snoc-watchdog:
     build:
@@ -113,11 +130,14 @@ services:
       - no-new-privileges:true
     mem_limit: 256m
     cpus: "0.5"
+    volumes:
+      - snoc_workflows:/app/workflows
     command: ["python", "-m", "backend.worker"]
     environment:
       SNOC_APP_ENV: production
       SNOC_JWT_SECRET: ${SNOC_JWT_SECRET}
       SNOC_WEBHOOK_HMAC_SECRET: ${SNOC_WEBHOOK_HMAC_SECRET}
+      SNOC_CONNECTOR_ENC_KEY: ${SNOC_CONNECTOR_ENC_KEY:-}
       SNOC_DB_URL: postgresql+psycopg://${POSTGRES_USER:-snoc_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-snoc_prod}
       SNOC_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       SNOC_ALLOWED_CONNECTOR_HOSTS: ${SNOC_ALLOWED_CONNECTOR_HOSTS:-}
@@ -125,13 +145,30 @@ services:
       SNOC_SEED_DEMO_DATA: "false"
       SNOC_EXECUTION_MODE: ${SNOC_EXECUTION_MODE:-DRY_RUN}
       SNOC_WATCHDOG_INTERVAL_SECONDS: "60"
+      SNOC_WATCHDOG_RUN_PROBES: ${SNOC_WATCHDOG_RUN_PROBES:-true}
       SNOC_GLPI_API_URL: ${SNOC_GLPI_API_URL:-}
       SNOC_GLPI_APP_TOKEN: ${SNOC_GLPI_APP_TOKEN:-}
       SNOC_GLPI_USER_TOKEN: ${SNOC_GLPI_USER_TOKEN:-}
       SNOC_FORTIGATE_API_URL: ${SNOC_FORTIGATE_API_URL:-}
       SNOC_FORTIGATE_API_TOKEN: ${SNOC_FORTIGATE_API_TOKEN:-}
+      SNOC_FORTIGATE_VDOM: ${SNOC_FORTIGATE_VDOM:-root}
+      SNOC_FORTIGATE_BLOCK_GROUP: ${SNOC_FORTIGATE_BLOCK_GROUP:-SNOC_AUTO_BLOCK_GRP}
       SNOC_CHATOPS_WEBHOOK_URL: ${SNOC_CHATOPS_WEBHOOK_URL:-}
       SNOC_CHATOPS_FORMAT: ${SNOC_CHATOPS_FORMAT:-TEAMS}
+      SNOC_TELEGRAM_BOT_TOKEN: ${SNOC_TELEGRAM_BOT_TOKEN:-}
+      SNOC_TELEGRAM_CHAT_ID: ${SNOC_TELEGRAM_CHAT_ID:-}
+      SNOC_CLOUDFLARE_API_TOKEN: ${SNOC_CLOUDFLARE_API_TOKEN:-}
+      SNOC_CLOUDFLARE_ZONE_ID: ${SNOC_CLOUDFLARE_ZONE_ID:-}
+      SNOC_MIKROTIK_API_URL: ${SNOC_MIKROTIK_API_URL:-}
+      SNOC_MIKROTIK_USERNAME: ${SNOC_MIKROTIK_USERNAME:-}
+      SNOC_MIKROTIK_PASSWORD: ${SNOC_MIKROTIK_PASSWORD:-}
+      SNOC_SMTP_HOST: ${SNOC_SMTP_HOST:-}
+      SNOC_SMTP_PORT: ${SNOC_SMTP_PORT:-587}
+      SNOC_SMTP_USE_TLS: ${SNOC_SMTP_USE_TLS:-true}
+      SNOC_SMTP_USERNAME: ${SNOC_SMTP_USERNAME:-}
+      SNOC_SMTP_PASSWORD: ${SNOC_SMTP_PASSWORD:-}
+      SNOC_SMTP_FROM_EMAIL: ${SNOC_SMTP_FROM_EMAIL:-snoc-alerts@transcosmos.local}
+      SNOC_SMTP_TO_EMAILS: ${SNOC_SMTP_TO_EMAILS:-}
 
   nginx:
     image: nginx:1.27-alpine
@@ -149,3 +186,4 @@ services:
 volumes:
   snoc_pg_data:
   snoc_redis_data:
+  snoc_workflows:

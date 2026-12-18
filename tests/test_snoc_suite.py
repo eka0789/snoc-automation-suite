@@ -2497,6 +2497,238 @@ class SnocAutomationSuiteTests(unittest.TestCase):
                     os.environ[k] = val
             self.get_settings.cache_clear()
 
+    def test_46_v72_readiness_endpoint_and_redis_pubsub_sse_bridge(self) -> None:
+        import asyncio
+        from unittest.mock import MagicMock
+        from backend.distributed import set_redis_client_for_test
+        from backend.events import EventHub, SSE_REDIS_CHANNEL
+
+        with self.TestClient(self.app) as client:
+            h = client.get("/api/v1/health")
+            self.assertEqual(h.status_code, 200)
+            self.assertEqual(h.json()["version"], "7.2.0")
+
+            # Unconfigured Redis -> 200 ready with database=ok, redis=not_configured
+            set_redis_client_for_test(None)
+            r1 = client.get("/api/v1/ready")
+            self.assertEqual(r1.status_code, 200, r1.text)
+            self.assertEqual(r1.json()["status"], "ready")
+            self.assertEqual(r1.json()["database"], "ok")
+
+            # Healthy Redis -> 200 ready with redis=ok
+            good_redis = MagicMock()
+            good_redis.ping.return_value = True
+            set_redis_client_for_test(good_redis)
+            try:
+                r2 = client.get("/api/v1/ready")
+                self.assertEqual(r2.status_code, 200, r2.text)
+                self.assertEqual(r2.json()["redis"], "ok")
+
+                # Failing Redis -> 503 not_ready
+                bad_redis = MagicMock()
+                bad_redis.ping.side_effect = ConnectionError("Redis down")
+                set_redis_client_for_test(bad_redis)
+                r3 = client.get("/api/v1/ready")
+                self.assertEqual(r3.status_code, 503, r3.text)
+                self.assertEqual(r3.json()["status"], "not_ready")
+                self.assertEqual(r3.json()["redis"], "error")
+            finally:
+                set_redis_client_for_test(None)
+
+        # Redis Pub/Sub cross-worker SSE isolation & fan-out
+        hub_a = EventHub()
+        hub_b = EventHub()
+        pub_redis = MagicMock()
+        set_redis_client_for_test(pub_redis)
+        try:
+            async def _exercise_sse():
+                q_smg, _ = hub_b.subscribe("SEMARANG")
+                q_hq, _ = hub_b.subscribe("HQ_JAKARTA")
+                hub_a.publish("incident_created", "SEMARANG", {"ticket": "INC-720"})
+                pub_redis.publish.assert_called_once()
+                chan, raw_msg = pub_redis.publish.call_args[0]
+                self.assertEqual(chan, SSE_REDIS_CHANNEL)
+                delivered = hub_b.handle_redis_message(raw_msg)
+                self.assertEqual(delivered, 1)
+                self.assertEqual(hub_a.handle_redis_message(raw_msg), 0)
+                await asyncio.sleep(0.05)
+                ev = q_smg.get_nowait()
+                self.assertEqual(ev["data"]["ticket"], "INC-720")
+                self.assertTrue(q_hq.empty())
+
+            asyncio.run(_exercise_sse())
+        finally:
+            set_redis_client_for_test(None)
+
+    def test_47_v72_collector_real_udp_syslog_listener_and_retry_buffer(self) -> None:
+        import socket
+        import threading
+        from unittest.mock import patch
+        from automation.snoc_collector import (
+            CollectorRetryBuffer,
+            _flush_events,
+            parse_syslog_message,
+            run_udp_collector_once,
+        )
+
+        # Bounded FIFO retry buffer
+        buf = CollectorRetryBuffer(max_items=2)
+        buf.enqueue([{"id": 1}, {"id": 2}, {"id": 3}])
+        self.assertEqual(len(buf), 2)
+        self.assertEqual([x["id"] for x in buf.drain_all()], [2, 3])
+        self.assertEqual(len(buf), 0)
+
+        # Reserve free UDP loopback port, run collector listener, send real UDP syslog packet
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as tmp:
+            tmp.bind(("127.0.0.1", 0))
+            udp_port = int(tmp.getsockname()[1])
+
+        captured: dict = {}
+
+        def _recv_worker() -> None:
+            p, evs = run_udp_collector_once("127.0.0.1", udp_port, "SEMARANG", timeout_sec=0.8, max_packets=5)
+            captured["port"] = p
+            captured["events"] = evs
+
+        t = threading.Thread(target=_recv_worker)
+        t.start()
+        time.sleep(0.12)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+            sender.sendto(
+                b"<131>Dec 18 15:40:00 cisco-core-smg %BGP-5-ADJCHANGE: neighbor 10.20.1.2 Down",
+                ("127.0.0.1", udp_port),
+            )
+        t.join(timeout=3.0)
+        self.assertEqual(captured.get("port"), udp_port)
+        self.assertEqual(len(captured.get("events", [])), 1)
+        self.assertEqual(captured["events"][0]["rule_id"], "NET-BGP-NEIGHBOR-DOWN")
+
+        # Flush failure -> re-buffers; subsequent success -> drains cleanly
+        ev = parse_syslog_message("sw-smg-01 link down", "10.10.1.5", "SEMARANG")
+        with patch("automation.snoc_collector.push_to_snoc", return_value=(503, {"error": "unavailable"})):
+            ok_fail, code_fail, _ = _flush_events("http://127.0.0.1:8000", "SEMARANG", [ev], buf, api_key="snoc_test")
+            self.assertFalse(ok_fail)
+            self.assertEqual(code_fail, 503)
+            self.assertEqual(len(buf), 1)
+
+        with patch("automation.snoc_collector.push_to_snoc", return_value=(202, {"accepted": 1})):
+            ok_pass, code_pass, _ = _flush_events("http://127.0.0.1:8000", "SEMARANG", [], buf, api_key="snoc_test")
+            self.assertTrue(ok_pass)
+            self.assertEqual(code_pass, 202)
+            self.assertEqual(len(buf), 0)
+
+    def test_48_v72_watchdog_live_synthetic_probes_and_real_dlq_replay(self) -> None:
+        from unittest.mock import MagicMock, patch
+        from backend.database import SessionLocal
+        from backend.models import DeadLetterEvent
+        from backend.services.watchdog_service import replay_dlq_event, run_watchdog_cycle
+        from backend.repositories.snoc_repo import SnocRepository
+
+        # Verify watchdog auto-runs synthetic probes when run_probes=True
+        db = SessionLocal()
+        try:
+            res = run_watchdog_cycle(db, request_id="test48-wd", run_probes=True)
+            self.assertGreaterEqual(res["monitors_checked"], 1)
+            self.assertIn("monitor_failures", res)
+        finally:
+            db.close()
+
+        # Verify real DLQ replay re-dispatches SMTP and returns 502 on failure -> 200 REPLAYED on recovery
+        with self.TestClient(self.app) as spv:
+            self._login(spv, "supervisor@transcosmos.local")
+            env_keys = ("SNOC_EXECUTION_MODE", "SNOC_SMTP_HOST", "SNOC_SMTP_TO_EMAILS", "SNOC_ALLOWED_CONNECTOR_HOSTS")
+            prev = {k: os.environ.get(k) for k in env_keys}
+            try:
+                os.environ["SNOC_EXECUTION_MODE"] = "LIVE"
+                os.environ["SNOC_SMTP_HOST"] = "smtp.example.test"
+                os.environ["SNOC_SMTP_TO_EMAILS"] = "oncall@example.test"
+                os.environ["SNOC_ALLOWED_CONNECTOR_HOSTS"] = "smtp.example.test"
+                self.get_settings.cache_clear()
+
+                db = SessionLocal()
+                try:
+                    dlq = SnocRepository(db).create_dlq_event(
+                        event_type="SMTP_EMAIL_NOTIFY",
+                        site_code="SEMARANG",
+                        target_system="SMTP Relay",
+                        payload={"severity": "CRITICAL", "title": "Replay Test", "summary": "Verify replay dispatch"},
+                        error_message="Initial timeout",
+                    )
+                    db.commit()
+                    dlq_id = dlq.id
+                finally:
+                    db.close()
+
+                with patch("backend.adapters.connectors.smtplib.SMTP", side_effect=OSError("Still unreachable")):
+                    fail_rep = spv.post(f"/api/v1/ops/dlq/{dlq_id}/replay")
+                    self.assertEqual(fail_rep.status_code, 502, fail_rep.text)
+
+                mock_smtp = MagicMock()
+                mock_smtp.__enter__.return_value = mock_smtp
+                with patch("backend.adapters.connectors.smtplib.SMTP", return_value=mock_smtp):
+                    ok_rep = spv.post(f"/api/v1/ops/dlq/{dlq_id}/replay")
+                    self.assertEqual(ok_rep.status_code, 200, ok_rep.text)
+                    self.assertEqual(ok_rep.json()["status"], "REPLAYED")
+                    mock_smtp.send_message.assert_called_once()
+            finally:
+                for k, val in prev.items():
+                    if val is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = val
+                self.get_settings.cache_clear()
+
+    def test_49_v72_prod_manifests_nginx_k8s_and_cli_strict_prod(self) -> None:
+        from types import SimpleNamespace
+        import yaml
+        from backend.cli import build_parser, cmd_check_config
+
+        root_dir = Path(__file__).resolve().parent.parent
+        compose = yaml.safe_load((root_dir / "docker-compose.prod.yml").read_text(encoding="utf-8"))
+        self.assertNotIn("rabbitmq", compose["services"])
+        self.assertIn("SNOC_CONNECTOR_ENC_KEY", compose["services"]["snoc-flow"]["environment"])
+        self.assertIn("SNOC_OIDC_JWKS_URL", compose["services"]["snoc-flow"]["environment"])
+        self.assertIn("SNOC_SMTP_HOST", compose["services"]["snoc-watchdog"]["environment"])
+
+        nginx_conf = (root_dir / "deploy" / "nginx" / "snoc-flow.conf").read_text(encoding="utf-8")
+        self.assertIn("location = /api/v1/events/stream", nginx_conf)
+        self.assertIn("proxy_buffering off;", nginx_conf)
+        self.assertIn("location /api/v1/ingest/", nginx_conf)
+
+        k8s_docs = list(yaml.safe_load_all((root_dir / "deploy" / "k8s" / "deployment.yaml").read_text(encoding="utf-8")))
+        api_container = k8s_docs[0]["spec"]["template"]["spec"]["containers"][0]
+        self.assertTrue(api_container["image"].endswith(":7.2.0"))
+        self.assertEqual(api_container["readinessProbe"]["httpGet"]["path"], "/api/v1/ready")
+        self.assertTrue(any(vm["mountPath"] == "/data/workflows" for vm in api_container["volumeMounts"]))
+
+        netpol = yaml.safe_load((root_dir / "deploy" / "k8s" / "networkpolicy.yaml").read_text(encoding="utf-8"))
+        egress_ports = {p["port"] for rule in netpol["spec"]["egress"] for p in rule.get("ports", [])}
+        self.assertTrue({587, 465}.issubset(egress_ports))
+
+        self.assertTrue((root_dir / "requirements.lock").exists())
+
+        # CLI check-readiness alias & strict-prod catches missing OIDC JWKS / Fernet key
+        parsed = build_parser().parse_args(["check-readiness", "--strict-prod"])
+        self.assertEqual(parsed.command, "check-readiness")
+
+        env_keys = ("SNOC_APP_ENV", "SNOC_OIDC_ENABLED", "SNOC_OIDC_JWKS_URL", "SNOC_CONNECTOR_ENC_KEY")
+        prev = {k: os.environ.get(k) for k in env_keys}
+        try:
+            os.environ["SNOC_APP_ENV"] = "production"
+            os.environ["SNOC_OIDC_ENABLED"] = "true"
+            os.environ["SNOC_OIDC_JWKS_URL"] = ""
+            os.environ["SNOC_CONNECTOR_ENC_KEY"] = ""
+            self.get_settings.cache_clear()
+            exit_code = cmd_check_config(SimpleNamespace(strict_prod=True))
+            self.assertEqual(exit_code, 2)
+        finally:
+            for k, val in prev.items():
+                if val is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = val
+            self.get_settings.cache_clear()
+
 
 if __name__ == "__main__":
     unittest.main()

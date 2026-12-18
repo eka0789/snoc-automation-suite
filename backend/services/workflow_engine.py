@@ -14,6 +14,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from backend.adapters.enrichment_adapters import NocAutoDiagnosticAdapter, ThreatIntelAdapter
+from backend.config import get_settings
 from backend.models import User
 from backend.repositories.snoc_repo import SnocRepository
 from backend.schemas import WebhookAlertIn
@@ -30,18 +31,28 @@ ALLOWED_GUARDRAIL_ACTIONS = {
 }
 
 
+def _resolve_workflow_file() -> Path:
+    custom = get_settings().snoc_workflows_path.strip()
+    return Path(custom) if custom else WORKFLOW_FILE
+
+
 def get_raw_yaml() -> str:
     """Return raw YAML source for audit & dashboard inspection."""
-    if not WORKFLOW_FILE.exists():
+    wf_file = _resolve_workflow_file()
+    if not wf_file.exists():
+        if WORKFLOW_FILE.exists():
+            return WORKFLOW_FILE.read_text(encoding="utf-8")
         return "version: '1.0'\nworkflows: []\n"
-    return WORKFLOW_FILE.read_text(encoding="utf-8")
+    return wf_file.read_text(encoding="utf-8")
 
 
 def load_workflows() -> list[dict[str, Any]]:
     """Parse enabled declarative playbooks safely with yaml.safe_load."""
-    if not WORKFLOW_FILE.exists():
+    wf_file = _resolve_workflow_file()
+    source = wf_file if wf_file.exists() else WORKFLOW_FILE
+    if not source.exists():
         return []
-    parsed = yaml.safe_load(WORKFLOW_FILE.read_text(encoding="utf-8")) or {}
+    parsed = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
     return [wf for wf in parsed.get("workflows", []) if wf.get("enabled", True)]
 
 
@@ -174,15 +185,16 @@ def save_workflows_yaml(
     raw_yaml: str,
     actor: User,
     request_id: str,
-    target_path: Path = WORKFLOW_FILE,
+    target_path: Path | None = None,
 ) -> dict[str, Any]:
     """Validate and atomically persist updated playbooks YAML (Manager only) with audit trail."""
+    resolved_target = target_path or _resolve_workflow_file()
     enabled_workflows = validate_workflows_yaml(raw_yaml)
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = target_path.with_suffix(".yml.tmp")
+    resolved_target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = resolved_target.with_suffix(".yml.tmp")
     normalized = raw_yaml.rstrip() + "\n"
     tmp_path.write_text(normalized, encoding="utf-8")
-    tmp_path.replace(target_path)
+    tmp_path.replace(resolved_target)
 
     SnocRepository(db).write_audit_log(
         request_id=request_id,
@@ -191,7 +203,7 @@ def save_workflows_yaml(
         site_code=actor.site_code,
         action="PLAYBOOK_YAML_UPDATED",
         resource_type="WORKFLOW_YAML",
-        resource_id=target_path.name,
+        resource_id=resolved_target.name,
         outcome="SUCCESS",
         details={"enabled_workflows": [w["id"] for w in enabled_workflows], "bytes": len(normalized)},
     )

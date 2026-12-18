@@ -13,12 +13,18 @@ import json
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
-from backend.adapters.connectors import ChatOpsNotifierAdapter, FortiGateContainmentAdapter
+from backend.adapters.connectors import (
+    ChatOpsNotifierAdapter,
+    EmailSmtpNotifierAdapter,
+    FortiGateContainmentAdapter,
+    GlpiAdapter,
+)
 from backend.config import get_settings
 from backend.models import DeadLetterEvent, User, utc_now
 from backend.repositories.snoc_repo import SnocRepository
 from backend.schemas import WebhookAlertIn
 from backend.security import enforce_site_access
+from backend.services.monitor_service import run_synthetic_probes
 from backend.services.vuln_service import escalate_overdue_capa, escalate_overdue_vulnerabilities
 
 
@@ -26,6 +32,7 @@ def run_watchdog_cycle(
     db: Session,
     request_id: str = "watchdog-cycle",
     actor_email: str = "snoc-watchdog@transcosmos.local",
+    run_probes: bool | None = None,
 ) -> dict:
     """Execute one deterministic autonomous watchdog pass across TTL, SLA, and agent heartbeats."""
     from backend.services.snoc_engine import ingest_alert
@@ -115,6 +122,18 @@ def run_watchdog_cycle(
     vuln_escalated = escalate_overdue_vulnerabilities(db, now, request_id, actor_email)
     capa_escalated = escalate_overdue_capa(db, now, request_id, actor_email)
 
+    should_probe = run_probes if run_probes is not None else (
+        settings.snoc_watchdog_run_probes and settings.snoc_execution_mode == "LIVE"
+    )
+    probe_summary = {"monitors_checked": 0, "failures_detected": 0}
+    if should_probe:
+        probe_summary = run_synthetic_probes(
+            db,
+            site_scope="ALL",
+            request_id=request_id,
+            actor_email=actor_email,
+        )
+
     # Tiered Time-Based Escalation Chain for OPEN tickets
     tier_escalations: list[dict] = []
     for ticket in repo.list_open_tickets():
@@ -176,11 +195,13 @@ def run_watchdog_cycle(
         "capa_overdue_escalated": capa_escalated,
         "tier_escalations_triggered": len(tier_escalations),
         "tier_escalations": tier_escalations,
+        "monitors_checked": probe_summary.get("monitors_checked", 0),
+        "monitor_failures": probe_summary.get("failures_detected", 0),
     }
 
 
 def replay_dlq_event(db: Session, dlq_id: int, user: User, request_id: str) -> DeadLetterEvent:
-    """Replay a failed Dead-Letter Queue dispatch cleanly with RBAC & site isolation."""
+    """Replay a failed Dead-Letter Queue dispatch against its original target adapter."""
     if user.role not in {"SUPERVISOR", "MANAGER"}:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -198,22 +219,78 @@ def replay_dlq_event(db: Session, dlq_id: int, user: User, request_id: str) -> D
 
     now = utc_now()
     item.retry_count += 1
-    item.status = "REPLAYED"
-    item.replayed_at = now
 
     try:
         parsed_payload = json.loads(item.payload_json)
+        if not isinstance(parsed_payload, dict):
+            parsed_payload = {}
     except json.JSONDecodeError:
         parsed_payload = {}
 
-    ChatOpsNotifierAdapter.notify(
-        db,
-        site_code=item.site_code,
-        severity="INFO",
-        title=f"[DLQ REPLAYED] #{item.id} ({item.target_system})",
-        summary=f"Event {item.event_type} berhasil diproses ulang oleh {user.email}. Detail kunci: {list(parsed_payload.keys())}",
-    )
+    ev_type = item.event_type.upper()
+    if ev_type == "GLPI_TICKET_SYNC":
+        dispatch_result = GlpiAdapter.sync_ticket(db, item.site_code, parsed_payload, record_dlq=False)
+    elif ev_type.startswith("CONTAINMENT_"):
+        op = parsed_payload.get("operation") or ev_type.replace("CONTAINMENT_", "", 1) or "EXECUTE"
+        dispatch_result = FortiGateContainmentAdapter.dispatch(
+            db,
+            site_code=item.site_code,
+            action_type=str(parsed_payload.get("action_type", "BLOCK_IP_FORTIGATE")),
+            target=str(parsed_payload.get("target", "")),
+            operation=str(op),
+            ttl_hours=int(parsed_payload.get("ttl_hours", 4) or 4),
+            record_dlq=False,
+        )
+    elif ev_type == "SMTP_EMAIL_NOTIFY":
+        dispatch_result = EmailSmtpNotifierAdapter.send(
+            db,
+            site_code=item.site_code,
+            severity=str(parsed_payload.get("severity", "HIGH")),
+            title=str(parsed_payload.get("title", f"[DLQ REPLAY] #{item.id}")),
+            summary=str(parsed_payload.get("summary") or f"Replay SMTP event #{item.id} oleh {user.email}."),
+            record_dlq=False,
+        )
+    else:
+        dispatch_result = ChatOpsNotifierAdapter.notify(
+            db,
+            site_code=item.site_code,
+            severity=str(parsed_payload.get("severity", "INFO")),
+            title=str(parsed_payload.get("title") or f"[DLQ REPLAY] #{item.id} ({item.target_system})"),
+            summary=str(
+                parsed_payload.get("summary")
+                or f"Event {item.event_type} diproses ulang oleh {user.email}."
+            ),
+            channel=str(parsed_payload.get("channel") or "#snoc-war-room"),
+            record_dlq=False,
+        )
 
+    if dispatch_result in {"QUEUED_TO_DLQ", "FAILED_TO_DLQ"}:
+        item.status = "PENDING"
+        item.error_message = f"Replay #{item.retry_count} gagal ({dispatch_result})"
+        repo.write_audit_log(
+            request_id=request_id,
+            actor_email=user.email,
+            actor_role=user.role,
+            site_code=item.site_code,
+            action="DLQ_EVENT_REPLAY_FAILED",
+            resource_type="DEAD_LETTER_EVENT",
+            resource_id=str(item.id),
+            outcome="FAILED",
+            details={
+                "event_type": item.event_type,
+                "target_system": item.target_system,
+                "retry_count": item.retry_count,
+                "dispatch_result": dispatch_result,
+            },
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Replay DLQ #{item.id} gagal mengirim ulang ke {item.target_system} ({dispatch_result})",
+        )
+
+    item.status = "REPLAYED"
+    item.replayed_at = now
     repo.write_audit_log(
         request_id=request_id,
         actor_email=user.email,
@@ -223,7 +300,12 @@ def replay_dlq_event(db: Session, dlq_id: int, user: User, request_id: str) -> D
         resource_type="DEAD_LETTER_EVENT",
         resource_id=str(item.id),
         outcome="SUCCESS",
-        details={"event_type": item.event_type, "target_system": item.target_system, "retry_count": item.retry_count},
+        details={
+            "event_type": item.event_type,
+            "target_system": item.target_system,
+            "retry_count": item.retry_count,
+            "dispatch_result": dispatch_result,
+        },
     )
     db.commit()
     db.refresh(item)

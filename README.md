@@ -2,7 +2,9 @@
 
 **Unified Network Operations Center (NOC), Security Operations Center (SOC), ITIL Governance, AI Advisory Copilot & Multi-Cloud Orchestration Platform**
 
-`SNOC-Flow` (`v7.1`) transforms fragmented, manual multi-site IT operations into an automated, audit-ready **24/7 Security & Network Operations Center (SNOC)**. Engineered for enterprise BPO and managed service environments, it merges telemetry ingestion, 10-minute alert deduplication, cross-domain NOC+SOC correlation, human-in-the-loop containment guardrails, real-time SVG analytics & CMDB blast-radius topology, live YAML playbook editing + dry-run testing, advisory AI triage synthesis, time-based escalation chains, multi-channel Teams/Telegram/SMTP fan-out, self-service TOTP MFA, formula-safe CSV exports, user/session/JWKS OIDC governance, and a Universal Connector Hub into one production-hardened FastAPI + PostgreSQL/SQLite + Vanilla JS command center — featuring instant **Bilingual Indonesian (`ID`) & English (`EN`)** switching.
+`SNOC-Flow` (`v7.2`) transforms fragmented, manual multi-site IT operations into an automated, audit-ready **24/7 Security & Network Operations Center (SNOC)**. Engineered for enterprise BPO and managed service environments, it merges telemetry ingestion, 10-minute alert deduplication, cross-domain NOC+SOC correlation, human-in-the-loop containment guardrails, real-time SVG analytics & CMDB blast-radius topology, live YAML playbook editing + dry-run testing, advisory AI triage synthesis, time-based escalation chains, multi-channel Teams/Telegram/SMTP fan-out, self-service TOTP MFA, formula-safe CSV exports, real UDP Syslog collector daemons, Redis Pub/Sub multi-worker SSE, user/session/JWKS OIDC governance, and a Universal Connector Hub into one production-hardened FastAPI + PostgreSQL/SQLite + Vanilla JS command center — featuring instant **Bilingual Indonesian (`ID`) & English (`EN`)** switching.
+
+> **Production Rollout & Device Integration Guide:** Follow the complete step-by-step setup for Linux/Docker/PostgreSQL 16/Redis 7, security scans (`pip-audit`, `bandit`, `trivy`, `checkov`), Cisco/MikroTik/FortiGate/Wazuh/Zabbix/Cloud integrations, and Prometheus/Grafana monitoring in [**`docs/PRODUCTION_DEPLOYMENT_AND_INTEGRATION_GUIDE.md`**](docs/PRODUCTION_DEPLOYMENT_AND_INTEGRATION_GUIDE.md).
 
 ---
 
@@ -130,7 +132,7 @@ High-contrast dark-mode layout designed for continuous NOC/SOC large-screen oper
 
 ---
 
-## Core Feature Matrix (`v1.0` to `v7.1`)
+## Core Feature Matrix (`v1.0` to `v7.2`)
 
 - **v1.0–v2.0 SNOC Core & Guardrails**: Multi-site RBAC (`L1_OPERATOR`, `SUPERVISOR`, `MANAGER`), 10-minute alert deduplication, cross-domain NOC+SOC correlation, protected NAT/DC allowlist, TTL-bounded containment approvals, 1-click rollback, Dead Letter Queue (DLQ), SLA/OLA escalation, Ops Drift & Silent Agent Watchdog, and 5-point Shift Handovers.
 - **v3.0 AIOps & Hardening**: Declarative YAML playbook engine (`workflows/snoc_playbooks.yml`), maintenance mute windows, Threat Intel + NOC diagnostics enrichment, SHA-256 hash-chained Append-Only RCA Decision Ledger, Redis distributed locking (`backend/distributed.py`), Alembic migrations (`migrations/`), Prometheus `/metrics`, and Docker/Nginx TLS configs.
@@ -149,6 +151,11 @@ High-contrast dark-mode layout designed for continuous NOC/SOC large-screen oper
   - **Multi-Channel LIVE Fan-Out (Teams/Slack + Telegram + Email SMTP)**: `ChatOpsNotifierAdapter.notify()` fans out `LIVE` alerts across Teams/Slack webhooks, Telegram Bot API, and STARTTLS/SSL SMTP (`EmailSmtpNotifierAdapter`) with per-channel delivery logging and isolated `PARTIAL_DLQ` / `FAILED_TO_DLQ` Dead Letter Queue recording.
   - **Self-Service TOTP MFA (`2FA`) Sidebar Modal**: Authenticated users can generate `otpauth://` provisioning URIs, verify codes to enable 2FA, or disable 2FA directly from the sidebar (`#mfa-modal-open-btn`).
   - **Formula-Safe CSV Exports & Zero-CLS Layout**: Site-scoped `/api/v1/export/tickets.csv`, `/api/v1/export/assets.csv`, and `/api/v1/export/vulnerabilities.csv` endpoints with spreadsheet formula neutralization (`=`, `+`, `-`, `@`, tab, CR), plus `min-height: 224px` container reservations keeping authenticated cold-load CLS at `0.02669` desktop and `0.00074` mobile.
+- **v7.2 Production Readiness, Live Network Collector & Multi-Worker Ops**:
+  - **Real UDP Syslog Collector Daemon (`automation/snoc_collector.py`)**: Added `--listen-udp <host:port>`, `--interval`, `--ca-bundle`, graceful `SIGTERM`/`SIGINT` loop, and bounded `CollectorRetryBuffer` across transient uplink outages alongside active LAN TCP probing.
+  - **Watchdog Auto-Probing & Real DLQ Re-Dispatch**: `backend/worker.py` / `run_watchdog_cycle()` automatically schedule `run_synthetic_probes()` in `LIVE` mode (`SNOC_WATCHDOG_RUN_PROBES=true`), while `replay_dlq_event()` executes genuine adapter re-dispatch (GLPI, FortiGate/MikroTik/Cloudflare, SMTP, ChatOps) and preserves `PENDING` (`HTTP 502`) on upstream failure.
+  - **Redis Pub/Sub SSE Bridge & Deep `/api/v1/ready` Probe**: `EventHub` bridges live SSE events across multi-worker API processes and the standalone watchdog via Redis Pub/Sub (`snoc:sse:events`), paired with `/api/v1/ready` verifying live PostgreSQL/SQLite & Redis connectivity.
+  - **Synchronized Production Manifests & Lockfile**: Updated `docker-compose.prod.yml` (removed unused RabbitMQ, forwarded all `v5.0`–`v7.2` env vars, persisted workflows volume), `deploy/nginx/snoc-flow.conf` (SSE `proxy_buffering off` + full `/api/v1/ingest/` rate-limiting), `deploy/k8s/` (tag `7.2.0`, writable workflows volume, SMTP egress NetworkPolicy), strict production CLI checks (`check-config --strict-prod` / `check-readiness`), and deterministic `requirements.lock`.
 
 ---
 
@@ -235,10 +242,10 @@ SNOC-Flow ships ready-to-adapt deployment manifests, observability packs, and ed
 
 ## Verification & Quality Checks
 
-The repository includes an automated 45-test integration/security/UI suite, Alembic migration round-trip validation, CLI backup/restore checks, load testing, and a CI pipeline (`.github/workflows/ci.yml`) running both SQLite and **PostgreSQL 16 + Redis 7**:
+The repository includes an automated 49-test integration/security/UI suite, Alembic migration round-trip validation, CLI backup/restore checks, load testing, and a CI pipeline (`.github/workflows/ci.yml`) running both SQLite and **PostgreSQL 16 + Redis 7**:
 
 ```bash
-# 1. Run full 45-test backend, security, v7.1 & i18n suite
+# 1. Run full 49-test backend, security, v7.2 & i18n suite
 python -m unittest discover -s tests -v
 
 # 2. Verify Alembic up/down migrations round-trip (0001 -> 20261218_0007)
@@ -248,8 +255,8 @@ python -m alembic downgrade base && python -m alembic upgrade head
 node --check frontend/js/i18n.js
 node --check frontend/js/app.js
 
-# 4. Run CLI readiness, backup/restore verification & burst load benchmark
-python -m backend.cli check-readiness
+# 4. Run CLI strict production config audit, backup/restore verification & burst load benchmark
+python -m backend.cli check-config --strict-prod
 python automation/backup_and_restore_verify.py --verify
 python automation/load_test_burst.py
 ```
@@ -269,7 +276,7 @@ snoc-automation-suite/
 │   ├── snoc_collector.py           # Lightweight remote-site Syslog / SNMP collector
 │   └── wazuh_glpi_connector.py     # Standalone Wazuh -> GLPI bridge utility
 ├── backend/
-│   ├── main.py                     # FastAPI v7.1 entrypoint, security headers, /metrics, SSE
+│   ├── main.py                     # FastAPI v7.2 entrypoint, security headers, /metrics, /ready, SSE
 │   ├── config.py                   # Pydantic Settings & fail-fast validation
 │   ├── models.py                   # SQLAlchemy ORM models (+ EscalationPolicy & v7 fields)
 │   ├── schemas.py                  # Strict Pydantic v2 validators (extra='forbid')
@@ -285,7 +292,9 @@ snoc-automation-suite/
 │   ├── monitoring/                 # Prometheus alerts YAML & Grafana telemetry dashboard JSON
 │   ├── nginx/snoc-flow.conf        # Hardened TLS reverse-proxy config
 │   └── terraform/                  # Baseline Terraform infrastructure modules
-├── docs/screenshots/               # Verified 1440x900 bilingual & v7.1 UI showcase screenshots
+├── docs/
+│   ├── PRODUCTION_DEPLOYMENT_AND_INTEGRATION_GUIDE.md # Complete Linux/Docker/Device/Monitoring runbook
+│   └── screenshots/                # Verified 1440x900 bilingual & v7.1 UI showcase screenshots
 ├── frontend/
 │   ├── index.html                  # CSP-safe Command Center UI shell & zero-CLS boot loader
 │   ├── css/styles.css              # Light, dark wallboard & mobile-responsive styling
@@ -293,8 +302,10 @@ snoc-automation-suite/
 │       ├── i18n.js                 # ID/EN bilingual dictionary & live DOM translator
 │       └── app.js                  # Dashboard state, pure-SVG charts/topology, SSE & controls
 ├── migrations/                     # Alembic schema versions (0001 -> 20261218_0007)
-├── tests/test_snoc_suite.py        # 45 automated integration, RBAC, security & UI tests
+├── tests/test_snoc_suite.py        # 49 automated integration, RBAC, security & UI tests
 ├── workflows/snoc_playbooks.yml    # Git-auditable & UI-editable SOAR/NOC rules
+├── requirements.lock               # Deterministically pinned runtime dependencies
+├── requirements.txt
 ├── docker-compose.prod.yml
 ├── Dockerfile
 ├── run_demo.ps1

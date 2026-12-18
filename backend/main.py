@@ -13,11 +13,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Gauge, generate_latest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from backend.config import get_settings
 from backend.database import SessionLocal, init_db
-from backend.distributed import DistributedLock
+from backend.distributed import DistributedLock, get_redis_client
+from backend.events import event_hub
 from backend.models import (
     Alert,
     CapaAction,
@@ -77,6 +78,8 @@ async def lifespan(_app: FastAPI):
         finally:
             db.close()
 
+    event_hub.start_redis_listener()
+
     watchdog_task = None
     if settings.snoc_watchdog_interval_seconds > 0:
         watchdog_task = asyncio.create_task(_watchdog_loop(settings.snoc_watchdog_interval_seconds))
@@ -84,6 +87,7 @@ async def lifespan(_app: FastAPI):
     try:
         yield
     finally:
+        event_hub.stop_redis_listener()
         if watchdog_task:
             watchdog_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -93,7 +97,7 @@ async def lifespan(_app: FastAPI):
 _settings = get_settings()
 app = FastAPI(
     title="SNOC-Flow Automation Suite",
-    version="7.1.0",
+    version="7.2.0",
     docs_url=None if _settings.is_production else "/api/docs",
     openapi_url=None if _settings.is_production else "/openapi.json",
     redoc_url=None,
@@ -196,7 +200,46 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 @app.get("/api/v1/health")
 def health_check() -> dict:
-    return {"status": "ok", "service": "snoc-flow", "mode": get_settings().snoc_execution_mode}
+    return {"status": "ok", "service": "snoc-flow", "version": "7.2.0", "mode": get_settings().snoc_execution_mode}
+
+
+@app.get("/api/v1/ready")
+def readiness_check() -> Response:
+    """Deep readiness probe checking SQLAlchemy DB connectivity and Redis (when configured)."""
+    db_status = "error"
+    redis_status = "not_configured"
+    db = SessionLocal()
+    try:
+        db.execute(text("SELECT 1"))
+        db_status = "ok"
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Readiness DB check failed: %s", exc)
+    finally:
+        db.close()
+
+    client = get_redis_client()
+    if client is not None:
+        try:
+            client.ping()
+            redis_status = "ok"
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Readiness Redis check failed: %s", exc)
+            redis_status = "error"
+    elif get_settings().snoc_redis_url.strip():
+        redis_status = "error"
+
+    ready = db_status == "ok" and redis_status in {"ok", "not_configured"}
+    payload = {
+        "status": "ready" if ready else "not_ready",
+        "service": "snoc-flow",
+        "version": "7.2.0",
+        "database": db_status,
+        "redis": redis_status,
+    }
+    return JSONResponse(
+        status_code=status.HTTP_200_OK if ready else status.HTTP_503_SERVICE_UNAVAILABLE,
+        content=payload,
+    )
 
 
 @app.get("/api/v1/system/public-config")

@@ -86,7 +86,7 @@ class Settings(BaseSettings):
     snoc_mikrotik_username: str = Field(default="")
     snoc_mikrotik_password: str = Field(default="")
 
-    # v7.0 Advisory AI Triage Copilot & v7.1 Email SMTP Fan-Out
+    # v7.0-v7.2 Advisory Copilot, SMTP Fan-Out, Worker Auto-Probes & Playbook Path
     snoc_copilot_llm_url: str = Field(default="")
     snoc_copilot_llm_api_key: str = Field(default="")
     snoc_copilot_llm_model: str = Field(default="gpt-4o-mini")
@@ -97,6 +97,8 @@ class Settings(BaseSettings):
     snoc_smtp_password: str = Field(default="")
     snoc_smtp_from_email: str = Field(default="snoc-alerts@transcosmos.local")
     snoc_smtp_to_emails: str = Field(default="")
+    snoc_watchdog_run_probes: bool = Field(default=True)
+    snoc_workflows_path: str = Field(default="")
 
     @property
     def smtp_recipient_list(self) -> List[str]:

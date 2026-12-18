@@ -27,7 +27,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: snoc-flow
-          image: ghcr.io/transcosmos-id/snoc-flow:4.0.0
+          image: ghcr.io/transcosmos-id/snoc-flow:7.2.0
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8000
@@ -42,6 +42,8 @@ spec:
               value: "0"
             - name: SNOC_SECURE_COOKIES
               value: "true"
+            - name: SNOC_WORKFLOWS_PATH
+              value: "/data/workflows/snoc_playbooks.yml"
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -50,6 +52,8 @@ spec:
           volumeMounts:
             - name: tmp-dir
               mountPath: /tmp
+            - name: workflows-dir
+              mountPath: /data/workflows
           livenessProbe:
             httpGet:
               path: /api/v1/health
@@ -58,7 +62,7 @@ spec:
             periodSeconds: 20
           readinessProbe:
             httpGet:
-              path: /api/v1/health
+              path: /api/v1/ready
               port: 8000
             initialDelaySeconds: 10
             periodSeconds: 10
@@ -71,6 +75,8 @@ spec:
               memory: "512Mi"
       volumes:
         - name: tmp-dir
+          emptyDir: {}
+        - name: workflows-dir
           emptyDir: {}
 ---
 apiVersion: apps/v1
@@ -101,7 +107,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: snoc-watchdog
-          image: ghcr.io/transcosmos-id/snoc-flow:4.0.0
+          image: ghcr.io/transcosmos-id/snoc-flow:7.2.0
           command: ["python", "-m", "backend.worker"]
           envFrom:
             - secretRef:

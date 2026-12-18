@@ -126,6 +126,7 @@ class EmailSmtpNotifierAdapter:
         severity: str,
         title: str,
         summary: str,
+        record_dlq: bool = True,
     ) -> str:
         settings = get_settings()
         repo = SnocRepository(db)
@@ -159,13 +160,14 @@ class EmailSmtpNotifierAdapter:
             return "SENT"
         except Exception as exc:  # noqa: BLE001
             repo.create_notification_log(site_code, "smtp:error", severity, title, summary, "LIVE", "FAILED_TO_DLQ")
-            repo.create_dlq_event(
-                event_type="SMTP_EMAIL_NOTIFY",
-                site_code=site_code,
-                target_system="SMTP Relay",
-                payload={"recipients": recipients, "title": title, "severity": severity},
-                error_message=str(exc),
-            )
+            if record_dlq:
+                repo.create_dlq_event(
+                    event_type="SMTP_EMAIL_NOTIFY",
+                    site_code=site_code,
+                    target_system="SMTP Relay",
+                    payload={"recipients": recipients, "title": title, "severity": severity, "summary": summary},
+                    error_message=str(exc),
+                )
             logger.warning("SMTP live delivery failed, queued to DLQ: %s", exc)
             return "FAILED_TO_DLQ"
 
@@ -181,6 +183,7 @@ class ChatOpsNotifierAdapter:
         title: str,
         summary: str,
         channel: str = "#snoc-war-room",
+        record_dlq: bool = True,
     ) -> str:
         settings = get_settings()
         repo = SnocRepository(db)
@@ -200,13 +203,14 @@ class ChatOpsNotifierAdapter:
                 outcomes.append("SENT")
             except Exception as exc:  # noqa: BLE001
                 repo.create_notification_log(site_code, channel, severity, title, summary, "LIVE", "FAILED_TO_DLQ")
-                repo.create_dlq_event(
-                    event_type="CHATOPS_NOTIFY",
-                    site_code=site_code,
-                    target_system="Teams/Slack Webhook",
-                    payload=payload,
-                    error_message=str(exc),
-                )
+                if record_dlq:
+                    repo.create_dlq_event(
+                        event_type="CHATOPS_NOTIFY",
+                        site_code=site_code,
+                        target_system="Teams/Slack Webhook",
+                        payload={"channel": channel, "severity": severity, "title": title, "summary": summary},
+                        error_message=str(exc),
+                    )
                 logger.warning("ChatOps live delivery failed, queued to DLQ: %s", exc)
                 outcomes.append("FAILED_TO_DLQ")
 
@@ -232,11 +236,18 @@ class ChatOpsNotifierAdapter:
                 outcomes.append("SENT")
             except Exception as exc:  # noqa: BLE001
                 repo.create_notification_log(site_code, f"telegram:{tg_chat_id}", severity, title, summary, "LIVE", "FAILED_TO_DLQ")
-                repo.create_dlq_event("TELEGRAM_NOTIFY", site_code, "Telegram Bot API", {"chat_id": tg_chat_id, "title": title}, str(exc))
+                if record_dlq:
+                    repo.create_dlq_event(
+                        "TELEGRAM_NOTIFY",
+                        site_code,
+                        "Telegram Bot API",
+                        {"chat_id": tg_chat_id, "severity": severity, "title": title, "summary": summary},
+                        str(exc),
+                    )
                 outcomes.append("FAILED_TO_DLQ")
 
         # SMTP Email fan-out
-        smtp_res = EmailSmtpNotifierAdapter.send(db, site_code, severity, title, summary)
+        smtp_res = EmailSmtpNotifierAdapter.send(db, site_code, severity, title, summary, record_dlq=record_dlq)
         if smtp_res != "SKIPPED_UNCONFIGURED":
             outcomes.append(smtp_res)
 
@@ -257,6 +268,7 @@ class FortiGateContainmentAdapter:
         target: str,
         operation: str,
         ttl_hours: int,
+        record_dlq: bool = True,
     ) -> str:
         settings = get_settings()
         repo = SnocRepository(db)
@@ -295,7 +307,8 @@ class FortiGateContainmentAdapter:
                                         client.delete(f"{safe_mt}/rest/ip/firewall/address-list/{entry['.id']}")
                     return "LIVE_EXECUTED"
                 except Exception as exc:  # noqa: BLE001
-                    repo.create_dlq_event(f"CONTAINMENT_{operation}", site_code, "MikroTik RouterOS REST", payload, str(exc))
+                    if record_dlq:
+                        repo.create_dlq_event(f"CONTAINMENT_{operation}", site_code, "MikroTik RouterOS REST", payload, str(exc))
                     return "QUEUED_TO_DLQ"
 
         if mode == "LIVE" and action_type == "BLOCK_IP_CLOUDFLARE_WAF":
@@ -324,7 +337,8 @@ class FortiGateContainmentAdapter:
                                         client.delete(f"{cf_base}/{rule['id']}", headers=cf_headers)
                     return "LIVE_EXECUTED"
                 except Exception as exc:  # noqa: BLE001
-                    repo.create_dlq_event(f"CONTAINMENT_{operation}", site_code, "Cloudflare WAF API", payload, str(exc))
+                    if record_dlq:
+                        repo.create_dlq_event(f"CONTAINMENT_{operation}", site_code, "Cloudflare WAF API", payload, str(exc))
                     return "QUEUED_TO_DLQ"
 
         if mode == "LIVE" and action_type == "ISOLATE_CLOUD_INSTANCE":
@@ -336,7 +350,8 @@ class FortiGateContainmentAdapter:
                         _post_json_safe(cloud_conn.endpoint_url, payload, headers=hdrs)
                         return "LIVE_EXECUTED"
                     except Exception as exc:  # noqa: BLE001
-                        repo.create_dlq_event(f"CONTAINMENT_{operation}", site_code, f"Cloud Driver ({drv})", payload, str(exc))
+                        if record_dlq:
+                            repo.create_dlq_event(f"CONTAINMENT_{operation}", site_code, f"Cloud Driver ({drv})", payload, str(exc))
                         return "QUEUED_TO_DLQ"
 
         if mode == "LIVE" and settings.snoc_fortigate_api_url:
@@ -388,13 +403,14 @@ class FortiGateContainmentAdapter:
                     _post_json_safe(settings.snoc_fortigate_api_url, payload)
                 return "LIVE_EXECUTED"
             except Exception as exc:  # noqa: BLE001
-                repo.create_dlq_event(
-                    event_type=f"CONTAINMENT_{operation}",
-                    site_code=site_code,
-                    target_system="FortiGate/EDR API",
-                    payload=payload,
-                    error_message=str(exc),
-                )
+                if record_dlq:
+                    repo.create_dlq_event(
+                        event_type=f"CONTAINMENT_{operation}",
+                        site_code=site_code,
+                        target_system="FortiGate/EDR API",
+                        payload=payload,
+                        error_message=str(exc),
+                    )
                 return "QUEUED_TO_DLQ"
 
         return f"DRY_RUN_{operation}"
@@ -404,7 +420,7 @@ class GlpiAdapter:
     """External GLPI ITSM ticket sync with native initSession/Ticket protocol, SSRF allowlist, and DLQ."""
 
     @staticmethod
-    def sync_ticket(db: Session, site_code: str, ticket_payload: dict[str, Any]) -> str:
+    def sync_ticket(db: Session, site_code: str, ticket_payload: dict[str, Any], record_dlq: bool = True) -> str:
         settings = get_settings()
         repo = SnocRepository(db)
         if settings.snoc_execution_mode == "LIVE" and settings.snoc_glpi_api_url:
@@ -458,12 +474,13 @@ class GlpiAdapter:
                     _post_json_safe(settings.snoc_glpi_api_url, ticket_payload)
                 return "LIVE_SYNCED"
             except Exception as exc:  # noqa: BLE001
-                repo.create_dlq_event(
-                    event_type="GLPI_TICKET_SYNC",
-                    site_code=site_code,
-                    target_system="GLPI REST API",
-                    payload=ticket_payload,
-                    error_message=str(exc),
-                )
+                if record_dlq:
+                    repo.create_dlq_event(
+                        event_type="GLPI_TICKET_SYNC",
+                        site_code=site_code,
+                        target_system="GLPI REST API",
+                        payload=ticket_payload,
+                        error_message=str(exc),
+                    )
                 return "QUEUED_TO_DLQ"
         return "DRY_RUN_SYNCED"
