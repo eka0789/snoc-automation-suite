@@ -41,6 +41,16 @@ RUNBOOK_MAP = {
     "K8S-POD-CRASHLOOP": ("RB-010: Kubernetes Pod CrashLoopBackOff Logs & Resource Limit Check", "P2", 30),
     "VULN-CRITICAL-CVE": ("RB-011: Critical CVE Virtual Patching (WAF) & Emergency Patch Window", "P2", 30),
     "CLOUD-IAM-ANOMALY": ("RB-012: Cloud IAM / Sentinel High-Risk Activity & Key Rotation", "P1", 15),
+    "WAZUH-PHISH-001": ("RB-013: Phishing Email Quarantine, Link Takedown & User Reset", "P2", 30),
+    "EMAIL-SPOOF-DMARC": ("RB-013B: DMARC/SPF Spoofing Block & Sender Reputation Check", "P2", 30),
+    "WAZUH-MALWARE-001": ("RB-014: Endpoint Malware Isolation, Hash Block & Forensics", "P1", 15),
+    "EDR-RANSOMWARE-LOCK": ("RB-014B: Ransomware Containment, AD Disable & Immutable Restore", "P1", 15),
+    "WAF-OWASP-SQLI": ("RB-015: OWASP A03 SQLi WAF Block, Query Audit & Hotfix Review", "P1", 15),
+    "WAF-OWASP-RCE": ("RB-015B: OWASP RCE Containment, Pod Rebuild & Threat Hunt", "P1", 15),
+    "WAF-OWASP-XSS": ("RB-015C: OWASP XSS Sanitization Review & WAF Rule Tightening", "P2", 30),
+    "WEB-DEFACEMENT-DRIFT": ("RB-016: Public Web Defacement Triage, Maintenance Banner & Restore", "P1", 15),
+    "PUBLIC-HEADER-DRIFT": ("RB-016B: Missing Security Header Drift (CSP/HSTS) Remediation", "P2", 30),
+    "DNS-RECORD-DRIFT": ("RB-016C: Unauthorized Public DNS Change Escalation & Registrar Lock", "P1", 15),
 }
 
 SLA_BY_SEVERITY = {"P1": 15, "P2": 30, "P3": 120, "P4": 480}
@@ -75,6 +85,9 @@ def ingest_alert(
     """Ingest NOC/SOC alert atomically: deduplicate, enrich with CMDB/runbook, and cross-correlate."""
     settings = get_settings()
     repo = SnocRepository(db)
+    from backend.services.soc_maturity_service import resolve_mitre_mapping
+
+    mitre_tactic, mitre_tech_id, _ = resolve_mitre_mapping(payload.rule_id, payload.title, payload.raw_summary)
     dedup_key = compute_dedup_key(payload.site_code, payload.host, payload.rule_id, settings.snoc_dedup_window_seconds)
 
     asset = repo.get_asset_by_host(payload.host)
@@ -122,6 +135,8 @@ def ingest_alert(
             ticket_id=None,
             is_duplicate=True,
             suppressed_reason=f"MAINTENANCE:{maint_win.id} ({maint_win.reason})",
+            mitre_tactic=mitre_tactic,
+            mitre_technique_id=mitre_tech_id,
         )
         db.add(suppressed_alert)
         repo.write_audit_log(
@@ -165,6 +180,8 @@ def ingest_alert(
             dedup_key=dedup_key,
             ticket_id=existing_ticket.id,
             is_duplicate=True,
+            mitre_tactic=mitre_tactic,
+            mitre_technique_id=mitre_tech_id,
         )
         db.add(alert)
         db.commit()
@@ -262,6 +279,8 @@ def ingest_alert(
             dedup_key=dedup_key,
             ticket_id=counterpart.id,
             is_duplicate=False,
+            mitre_tactic=mitre_tactic,
+            mitre_technique_id=mitre_tech_id,
         )
         db.add(alert)
         repo.write_audit_log(
@@ -333,6 +352,9 @@ def ingest_alert(
         asset_owner=asset_owner,
         runbook_ref=runbook_ref,
         sla_minutes=sla_minutes,
+        mitre_tactic=mitre_tactic,
+        mitre_technique_id=mitre_tech_id,
+        triage_disposition="PENDING",
         correlation_summary=change_note,
         enrichment_json=json.dumps(enrichment_payload, ensure_ascii=False),
     )
@@ -353,6 +375,8 @@ def ingest_alert(
         dedup_key=dedup_key,
         ticket_id=ticket.id,
         is_duplicate=False,
+        mitre_tactic=mitre_tactic,
+        mitre_technique_id=mitre_tech_id,
     )
     db.add(alert)
     repo.write_audit_log(

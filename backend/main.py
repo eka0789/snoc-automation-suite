@@ -38,6 +38,7 @@ from backend.routers.guardrail_router import router as guardrail_router
 from backend.routers.ops_router import router as ops_router
 from backend.routers.snoc_router import router as snoc_router
 from backend.routers.v7_router import router as v7_router
+from backend.routers.v8_router import router as v8_router
 from backend.seed import seed_demo_data
 from backend.services.enterprise_service import verify_service_api_key
 from backend.services.ingest_queue import get_queue_depth
@@ -97,7 +98,7 @@ async def lifespan(_app: FastAPI):
 _settings = get_settings()
 app = FastAPI(
     title="SNOC-Flow Automation Suite",
-    version="7.2.0",
+    version="8.0.0",
     docs_url=None if _settings.is_production else "/api/docs",
     openapi_url=None if _settings.is_production else "/openapi.json",
     redoc_url=None,
@@ -200,7 +201,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 @app.get("/api/v1/health")
 def health_check() -> dict:
-    return {"status": "ok", "service": "snoc-flow", "version": "7.2.0", "mode": get_settings().snoc_execution_mode}
+    return {"status": "ok", "service": "snoc-flow", "version": "8.0.0", "mode": get_settings().snoc_execution_mode}
 
 
 @app.get("/api/v1/ready")
@@ -232,7 +233,7 @@ def readiness_check() -> Response:
     payload = {
         "status": "ready" if ready else "not_ready",
         "service": "snoc-flow",
-        "version": "7.2.0",
+        "version": "8.0.0",
         "database": db_status,
         "redis": redis_status,
     }
@@ -348,6 +349,7 @@ app.include_router(fullstack_router)
 app.include_router(enterprise_router)
 app.include_router(connector_router)
 app.include_router(v7_router)
+app.include_router(v8_router)
 
 if FRONTEND_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")

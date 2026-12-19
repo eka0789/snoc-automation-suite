@@ -184,6 +184,15 @@ def create_maintenance_window(
         outcome="SUCCESS",
         details={"duration_minutes": payload.duration_minutes, "reason": payload.reason},
     )
+    from backend.adapters.connectors import ChatOpsNotifierAdapter
+
+    ChatOpsNotifierAdapter.notify(
+        db,
+        site_code=payload.site_code,
+        severity="INFO",
+        title=f"[MAINTENANCE NOTICE] Scope {payload.target_scope} ({payload.duration_minutes} mnt)",
+        summary=f"Maintenance window dimulai oleh {user.email} hingga {ends_at.strftime('%Y-%m-%d %H:%M UTC')}. Alasan: {payload.reason}",
+    )
     db.commit()
     db.refresh(win)
     return win

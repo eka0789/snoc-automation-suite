@@ -17,7 +17,10 @@ from backend.models import (
     ChangeRecord,
     ConnectorEndpoint,
     DecisionLedgerEntry,
+    EscalationContact,
     EscalationPolicy,
+    PublicAssetMonitor,
+    SecurityServiceRequest,
     ShadowAssetFinding,
     ShiftHandover,
     ShiftRosterEntry,
@@ -194,6 +197,9 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
             asset_owner="Network Lead Semarang",
             runbook_ref="RB-004: Firewall / IPsec Phase 1 vs 2 & SD-WAN Failover",
             sla_minutes=120,
+            mitre_tactic="Impact",
+            mitre_technique_id="T1498",
+            triage_disposition="TRUE_POSITIVE",
             acknowledged_by="l1.operator@transcosmos.local",
             acknowledged_at=now - timedelta(hours=3),
             resolved_at=now - timedelta(hours=2),
@@ -212,6 +218,9 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
             asset_owner="HQ Network Lead",
             runbook_ref="RB-004: Firewall / IPsec Phase 1 vs 2 & SD-WAN Failover",
             sla_minutes=120,
+            mitre_tactic="Credential Access",
+            mitre_technique_id="T1110",
+            triage_disposition="PENDING",
         )
         db.add_all([t1, t2])
         db.flush()
@@ -652,6 +661,98 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                     updated_by="manager@transcosmos.local",
                 ),
             ]
+        )
+
+    if db.scalar(select(func.count(PublicAssetMonitor.id))) == 0:
+        db.add_all(
+            [
+                PublicAssetMonitor(
+                    name="Customer Portal CX (Public)",
+                    site_code="SEMARANG",
+                    url="https://portal-cx.transcosmos.co.id/",
+                    domain="portal-cx.transcosmos.co.id",
+                    baseline_body_sha256=hashlib.sha256(b"portal-cx-baseline-v8").hexdigest(),
+                    baseline_headers_json=json.dumps({
+                        "content-security-policy": "default-src 'self'",
+                        "strict-transport-security": "max-age=31536000",
+                        "x-frame-options": "DENY",
+                        "x-content-type-options": "nosniff",
+                    }),
+                    baseline_dns_json=json.dumps(["203.0.113.10"]),
+                    last_status="BASELINE_OK",
+                    last_diff_summary="Baseline hash HTML, CSP/HSTS headers, dan DNS terverifikasi.",
+                    last_checked_at=now - timedelta(minutes=10),
+                    is_active=True,
+                ),
+                PublicAssetMonitor(
+                    name="Corporate Website & Careers (HQ)",
+                    site_code="HQ_JAKARTA",
+                    url="https://www.transcosmos.co.id/",
+                    domain="www.transcosmos.co.id",
+                    baseline_body_sha256=hashlib.sha256(b"corporate-site-baseline-v8").hexdigest(),
+                    baseline_headers_json=json.dumps({
+                        "content-security-policy": "default-src 'self'",
+                        "strict-transport-security": "max-age=31536000",
+                        "x-frame-options": "SAMEORIGIN",
+                        "x-content-type-options": "nosniff",
+                    }),
+                    baseline_dns_json=json.dumps(["203.0.113.20"]),
+                    last_status="BASELINE_OK",
+                    last_diff_summary="Baseline publik HQ aktif & sesuai.",
+                    last_checked_at=now - timedelta(minutes=8),
+                    is_active=True,
+                ),
+            ]
+        )
+
+    if db.scalar(select(func.count(EscalationContact.id))) == 0:
+        db.add_all(
+            [
+                EscalationContact(
+                    site_code="SEMARANG",
+                    priority_order=1,
+                    full_name="Rizky Pratama",
+                    role_title="SNOC Supervisor (Semarang)",
+                    phone="+62-811-0001-101",
+                    email="supervisor@transcosmos.local",
+                    notify_method="PHONE_AND_EMAIL",
+                ),
+                EscalationContact(
+                    site_code="ALL",
+                    priority_order=2,
+                    full_name="Andi Wijaya",
+                    role_title="IT Ops & Security Manager",
+                    phone="+62-811-0001-202",
+                    email="manager@transcosmos.local",
+                    notify_method="PHONE_AND_EMAIL",
+                ),
+                EscalationContact(
+                    site_code="HQ_JAKARTA",
+                    priority_order=1,
+                    full_name="Budi Santoso",
+                    role_title="HQ Network & Security Lead",
+                    phone="+62-811-0001-303",
+                    email="hq.operator@transcosmos.local",
+                    notify_method="TELEGRAM_AND_EMAIL",
+                ),
+            ]
+        )
+
+    if db.scalar(select(func.count(SecurityServiceRequest.id))) == 0:
+        db.add(
+            SecurityServiceRequest(
+                request_code="SR-2026-0001",
+                site_code="SEMARANG",
+                request_type="SIEM_TUNING",
+                title="Tuning threshold rule WAZUH-5712 untuk IP scanner internal terotorisasi",
+                description="Mohon evaluasi whitelist scanner vulnerability internal terjadwal agar mengurangi false positive.",
+                requester_email="l1.operator@transcosmos.local",
+                assigned_to="supervisor@transcosmos.local",
+                status="IN_PROGRESS",
+                first_response_sla_hours=1,
+                completion_sla_hours=24,
+                first_responded_at=now - timedelta(minutes=30),
+            )
         )
 
     db.commit()

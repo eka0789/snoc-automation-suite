@@ -48,11 +48,32 @@ def init_db() -> None:
             if "escalation_level" not in cols:
                 with engine.begin() as conn:
                     conn.execute(text("ALTER TABLE tickets ADD COLUMN escalation_level INTEGER NOT NULL DEFAULT 0"))
+            if "mitre_tactic" not in cols:
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE tickets ADD COLUMN mitre_tactic VARCHAR(64)"))
+            if "mitre_technique_id" not in cols:
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE tickets ADD COLUMN mitre_technique_id VARCHAR(32)"))
+            if "triage_disposition" not in cols:
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE tickets ADD COLUMN triage_disposition VARCHAR(24) NOT NULL DEFAULT 'PENDING'"))
+            if "tuning_note" not in cols:
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE tickets ADD COLUMN tuning_note TEXT"))
+            if "war_room_url" not in cols:
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE tickets ADD COLUMN war_room_url VARCHAR(255)"))
         if insp.has_table("alerts"):
             acols = {c["name"] for c in insp.get_columns("alerts")}
             if "suppressed_reason" not in acols:
                 with engine.begin() as conn:
                     conn.execute(text("ALTER TABLE alerts ADD COLUMN suppressed_reason VARCHAR(120)"))
+            if "mitre_tactic" not in acols:
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE alerts ADD COLUMN mitre_tactic VARCHAR(64)"))
+            if "mitre_technique_id" not in acols:
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE alerts ADD COLUMN mitre_technique_id VARCHAR(32)"))
         if insp.has_table("users"):
             ucols = {c["name"] for c in insp.get_columns("users")}
             if "mfa_enabled" not in ucols:

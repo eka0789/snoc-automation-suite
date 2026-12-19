@@ -93,14 +93,15 @@ def _build_local_advisory(ticket, alerts: list, enrich: dict, asset, ledger_matc
         }
 
     exec_summary = (
-        f"[{ticket.severity} | {ticket.category}] {ticket.ticket_code} on `{ticket.host}` ({ticket.site_code}): "
+        f"[{ticket.severity} | {ticket.category} | MITRE {ticket.mitre_technique_id or 'N/A'} | Triage: {ticket.triage_disposition}] "
+        f"{ticket.ticket_code} on `{ticket.host}` ({ticket.site_code}): "
         f"{ticket.event_count} compressed event(s), SLA {ticket.sla_minutes}m ({'BREACHED' if ticket.sla_breached else 'ON TRACK'}). "
         f"Advisor hypothesis: {root_cause}"
     )
 
     return {
         "engine": "LOCAL_DETERMINISTIC_SYNTHESIZER",
-        "model": "snoc-rule-evidence-v7",
+        "model": "snoc-rule-evidence-v8",
         "executive_summary": exec_summary,
         "suspected_root_cause": root_cause,
         "change_correlation_note": change_note,

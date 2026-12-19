@@ -15,9 +15,12 @@ from backend.models import (
     ChangeRecord,
     DeadLetterEvent,
     DecisionLedgerEntry,
+    EscalationContact,
     GuardrailAction,
     MaintenanceWindow,
     NotificationLog,
+    PublicAssetMonitor,
+    SecurityServiceRequest,
     ShadowAssetFinding,
     ShiftHandover,
     ShiftRosterEntry,
@@ -772,6 +775,69 @@ def _simulate_case9_v6_universal_connectors_cloud_network(db: Session, user: Use
     }
 
 
+def _simulate_case10_v8_soc_maturity_phishing_owasp_defacement(db: Session, user: User, request_id: str) -> dict:
+    """Case 10 (v8.0): Phishing, Malware/Ransomware, OWASP SQLi, Public Web Defacement, and TP/FP Tuning."""
+    from backend.services.soc_maturity_service import scan_public_asset_monitors
+
+    site = "SEMARANG" if user.site_code in {"SEMARANG", "ALL"} else user.site_code
+    phish = ingest_alert(
+        db,
+        WebhookAlertIn(
+            external_id=f"SIM-C10-PHISH-{uuid.uuid4().hex[:6]}",
+            source_type="SOC",
+            source_tool="Wazuh",
+            site_code=site,
+            host="mail-gw-smg-01" if site == "SEMARANG" else "app-hq-01",
+            src_ip="185.220.101.44",
+            rule_id="WAZUH-PHISH-001",
+            rule_level=11,
+            title="Phishing & DMARC Spoofing Terdeteksi pada Email Gateway",
+            raw_summary="Email executive spoofing membawa lampiran macro mencurigakan ke tim finance.",
+        ),
+        request_id=request_id,
+        actor_email=user.email,
+    )
+    sqli = ingest_alert(
+        db,
+        WebhookAlertIn(
+            external_id=f"SIM-C10-SQLI-{uuid.uuid4().hex[:6]}",
+            source_type="SOC",
+            source_tool="Cloudflare WAF",
+            site_code=site,
+            host="portal-cx.transcosmos.co.id",
+            src_ip="203.0.113.99",
+            rule_id="WAF-OWASP-SQLI",
+            rule_level=12,
+            title="OWASP A03 SQL Injection Attempt Diblokir WAF",
+            raw_summary="Payload UNION SELECT password terdeteksi pada endpoint /login.",
+        ),
+        request_id=request_id,
+        actor_email=user.email,
+    )
+    pub = db.query(PublicAssetMonitor).filter(PublicAssetMonitor.site_code == site).first()
+    drift_res = scan_public_asset_monitors(
+        db,
+        user,
+        request_id,
+        requested_site=site,
+        simulate_drift_id=pub.id if pub else None,
+    )
+    return {
+        "case_id": "case10_v8_soc_maturity_phishing_owasp_defacement",
+        "title": "Simulasi 10 (v8.0) — Phishing (T1566), OWASP SQLi (T1190) & Public Defacement Drift (T1491)",
+        "before_manual": "Alert phishing, WAF SQLi, dan perubahan konten web publik tidak dipetakan ke MITRE ATT&CK maupun terhubung ke laporan bulanan SOC.",
+        "after_automated": (
+            f"Tiket phishing ({phish.get('ticket_code')}) & OWASP SQLi ({sqli.get('ticket_code')}) otomatis berlabel MITRE + playbook aktif; "
+            f"Public Asset Monitor mendeteksi {drift_res['drifts_detected']} drift defacement ({', '.join(drift_res['tickets_triggered']) or '-'})."
+        ),
+        "metrics": {
+            "phishing_ticket": phish.get("ticket_code"),
+            "owasp_sqli_ticket": sqli.get("ticket_code"),
+            "public_drifts": drift_res["drifts_detected"],
+        },
+    }
+
+
 SIMULATORS = {
     "case1_alert_storm": _simulate_case1_alert_storm,
     "case2_snoc_correlation": _simulate_case2_snoc_correlation,
@@ -782,6 +848,7 @@ SIMULATORS = {
     "case7_v4_fullstack_vm_devsecops": _simulate_case7_v4_fullstack_vm_devsecops,
     "case8_v5_change_shadow_pir_queue": _simulate_case8_v5_change_shadow_pir_queue,
     "case9_v6_universal_connectors_cloud_network": _simulate_case9_v6_universal_connectors_cloud_network,
+    "case10_v8_soc_maturity_phishing_owasp_defacement": _simulate_case10_v8_soc_maturity_phishing_owasp_defacement,
 }
 
 
@@ -798,6 +865,9 @@ def reset_demo_environment(db: Session, user: User, request_id: str) -> dict:
     if user.role not in {"SUPERVISOR", "MANAGER"}:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Hanya Supervisor/Manager yang boleh mereset demo")
 
+    db.execute(delete(SecurityServiceRequest))
+    db.execute(delete(EscalationContact))
+    db.execute(delete(PublicAssetMonitor))
     db.execute(delete(ShadowAssetFinding))
     db.execute(delete(ChangeRecord))
     db.execute(delete(CapaAction))

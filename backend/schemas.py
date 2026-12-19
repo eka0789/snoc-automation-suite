@@ -160,6 +160,11 @@ class TicketOut(BaseModel):
     sla_minutes: int
     sla_breached: bool
     escalation_level: int = 0
+    mitre_tactic: Optional[str] = None
+    mitre_technique_id: Optional[str] = None
+    triage_disposition: str = "PENDING"
+    tuning_note: Optional[str] = None
+    war_room_url: Optional[str] = None
     correlation_summary: Optional[str]
     enrichment_json: Optional[str]
     acknowledged_by: Optional[str]
@@ -665,3 +670,130 @@ class EscalationPolicyOut(BaseModel):
 
 class OidcExchangeIn(StrictInModel):
     id_token: str = Field(..., min_length=16, max_length=4096)
+
+
+# --- v8.0 Full SOC Maturity Schemas ---
+class TicketTriageUpdateIn(StrictInModel):
+    triage_disposition: Literal["PENDING", "TRUE_POSITIVE", "BENIGN_POSITIVE", "FALSE_POSITIVE"]
+    tuning_note: Optional[str] = Field(default=None, max_length=1000)
+    war_room_url: Optional[str] = Field(default=None, max_length=255)
+
+
+class AlertOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    external_id: str
+    source_type: str
+    source_tool: str
+    site_code: str
+    host: str
+    src_ip: Optional[str]
+    rule_id: str
+    rule_level: int
+    title: str
+    raw_summary: str
+    dedup_key: str
+    ticket_id: Optional[int]
+    is_duplicate: bool
+    suppressed_reason: Optional[str]
+    mitre_tactic: Optional[str] = None
+    mitre_technique_id: Optional[str] = None
+    created_at: datetime
+
+
+class PublicAssetCreateIn(StrictInModel):
+    name: str = Field(..., min_length=3, max_length=120)
+    site_code: Literal["SEMARANG", "HQ_JAKARTA"]
+    url: str = Field(..., min_length=8, max_length=255)
+    domain: str = Field(..., min_length=3, max_length=160)
+
+
+class PublicAssetScanIn(StrictInModel):
+    site_code: Optional[Literal["SEMARANG", "HQ_JAKARTA", "ALL"]] = None
+    simulate_drift_id: Optional[int] = Field(default=None, ge=1)
+
+
+class PublicAssetOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    site_code: str
+    url: str
+    domain: str
+    baseline_body_sha256: Optional[str]
+    baseline_headers_json: str
+    baseline_dns_json: str
+    last_status: str
+    last_diff_summary: Optional[str]
+    last_checked_at: Optional[datetime]
+    is_active: bool
+    created_at: datetime
+
+
+class EscalationContactCreateIn(StrictInModel):
+    site_code: Literal["SEMARANG", "HQ_JAKARTA", "ALL"] = "ALL"
+    priority_order: int = Field(default=1, ge=1, le=20)
+    full_name: str = Field(..., min_length=2, max_length=120)
+    role_title: str = Field(..., min_length=2, max_length=120)
+    phone: str = Field(..., min_length=5, max_length=48)
+    email: str = Field(..., min_length=5, max_length=120)
+    notify_method: Literal["PHONE_AND_EMAIL", "EMAIL_AND_TICKET", "TELEGRAM_AND_EMAIL"] = "PHONE_AND_EMAIL"
+
+
+class EscalationContactOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    site_code: str
+    priority_order: int
+    full_name: str
+    role_title: str
+    phone: str
+    email: str
+    notify_method: str
+    is_active: bool
+    created_at: datetime
+
+
+class ServiceRequestCreateIn(StrictInModel):
+    site_code: Literal["SEMARANG", "HQ_JAKARTA"]
+    request_type: Literal[
+        "RULE_CREATION",
+        "ENDPOINT_TUNING",
+        "SIEM_TUNING",
+        "WAF_TUNING",
+        "THREAT_INVESTIGATION",
+        "GENERAL_INQUIRY",
+    ]
+    title: str = Field(..., min_length=4, max_length=200)
+    description: str = Field(..., min_length=5, max_length=2000)
+
+
+class ServiceRequestUpdateIn(StrictInModel):
+    status: Literal["OPEN", "IN_PROGRESS", "COMPLETED", "REJECTED"]
+    assigned_to: Optional[str] = Field(default=None, max_length=120)
+
+
+class ServiceRequestOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    request_code: str
+    site_code: str
+    request_type: str
+    title: str
+    description: str
+    requester_email: str
+    assigned_to: Optional[str]
+    status: str
+    first_response_sla_hours: int
+    completion_sla_hours: int
+    first_responded_at: Optional[datetime]
+    completed_at: Optional[datetime]
+    created_at: datetime
+
+
+class PurpleTeamTestIn(StrictInModel):
+    hypothesis_ids: Optional[list[str]] = None

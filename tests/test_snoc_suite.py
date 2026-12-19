@@ -2506,7 +2506,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
         with self.TestClient(self.app) as client:
             h = client.get("/api/v1/health")
             self.assertEqual(h.status_code, 200)
-            self.assertEqual(h.json()["version"], "7.2.0")
+            self.assertEqual(h.json()["version"], "8.0.0")
 
             # Unconfigured Redis -> 200 ready with database=ok, redis=not_configured
             set_redis_client_for_test(None)
@@ -2697,7 +2697,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
         k8s_docs = list(yaml.safe_load_all((root_dir / "deploy" / "k8s" / "deployment.yaml").read_text(encoding="utf-8")))
         api_container = k8s_docs[0]["spec"]["template"]["spec"]["containers"][0]
-        self.assertTrue(api_container["image"].endswith(":7.2.0"))
+        self.assertTrue(api_container["image"].endswith(":8.0.0"))
         self.assertEqual(api_container["readinessProbe"]["httpGet"]["path"], "/api/v1/ready")
         self.assertTrue(any(vm["mountPath"] == "/data/workflows" for vm in api_container["volumeMounts"]))
 
@@ -2728,6 +2728,215 @@ class SnocAutomationSuiteTests(unittest.TestCase):
                 else:
                     os.environ[k] = val
             self.get_settings.cache_clear()
+
+    def test_50_v8_mitre_mapping_coverage_matrix_and_playbooks(self) -> None:
+        from backend.services.workflow_engine import load_workflows
+
+        wfs = {w["id"] for w in load_workflows()}
+        for expected in ("wf-soc-phishing-email", "wf-soc-malware-ransomware", "wf-soc-owasp-web-exploit"):
+            self.assertIn(expected, wfs)
+
+        with self.TestClient(self.app) as spv:
+            self._login(spv, "supervisor@transcosmos.local")
+            health = spv.get("/api/v1/health").json()
+            self.assertEqual(health["version"], "8.0.0")
+
+            # Ingest phishing & OWASP SQLi -> confirm auto MITRE tags
+            for rule_id, expected_tech in (("WAZUH-PHISH-001", "T1566"), ("WAF-OWASP-SQLI", "T1190")):
+                body = json.dumps({
+                    "external_id": f"V8-MITRE-{rule_id}-{int(time.time())}",
+                    "source_type": "SOC",
+                    "source_tool": "Wazuh",
+                    "site_code": "SEMARANG",
+                    "host": "portal-cx.transcosmos.co.id",
+                    "src_ip": "185.220.101.44",
+                    "rule_id": rule_id,
+                    "rule_level": 11,
+                    "title": f"Test {rule_id}",
+                    "raw_summary": f"MITRE auto-mapping verification for {rule_id}",
+                }).encode("utf-8")
+                sig = self.compute_hmac(body, TEST_HMAC_SECRET)
+                ing = spv.post("/api/v1/ingest/alert", content=body, headers={"X-Webhook-Signature": sig})
+                self.assertEqual(ing.status_code, 202, ing.text)
+
+            mat = spv.get("/api/v1/soc/mitre-matrix")
+            self.assertEqual(mat.status_code, 200, mat.text)
+            tech_map = {m["technique_id"]: m["total_hits"] for m in mat.json()["matrix"]}
+            self.assertGreaterEqual(tech_map.get("T1566", 0), 1)
+            self.assertGreaterEqual(tech_map.get("T1190", 0), 1)
+
+    def test_51_v8_triage_disposition_false_positive_and_rule_tuning(self) -> None:
+        with self.TestClient(self.app) as spv, self.TestClient(self.app) as hq:
+            self._login(spv, "supervisor@transcosmos.local")
+            self._login(hq, "hq.operator@transcosmos.local")
+
+            tickets = spv.get("/api/v1/tickets", params={"site": "SEMARANG"}).json()
+            self.assertGreaterEqual(len(tickets), 1)
+            tid = tickets[0]["id"]
+
+            # Cross-site HQ user cannot update SEMARANG triage -> 403
+            self.assertEqual(
+                hq.patch(f"/api/v1/tickets/{tid}/triage", json={"triage_disposition": "FALSE_POSITIVE"}).status_code,
+                403,
+            )
+
+            # SSRF blocked on private war_room_url
+            bad_wr = spv.patch(
+                f"/api/v1/tickets/{tid}/triage",
+                json={"triage_disposition": "TRUE_POSITIVE", "war_room_url": "https://169.254.169.254/latest"},
+            )
+            self.assertEqual(bad_wr.status_code, 400, bad_wr.text)
+
+            # Valid FALSE_POSITIVE + tuning note triggers tuning recommendation
+            ok_tr = spv.patch(
+                f"/api/v1/tickets/{tid}/triage",
+                json={
+                    "triage_disposition": "FALSE_POSITIVE",
+                    "tuning_note": "Scheduled internal scanner traffic",
+                    "war_room_url": "https://meet.jit.si/snoc-incident-warroom",
+                },
+            )
+            self.assertEqual(ok_tr.status_code, 200, ok_tr.text)
+            self.assertEqual(ok_tr.json()["triage_disposition"], "FALSE_POSITIVE")
+
+            tune = spv.get("/api/v1/soc/rule-tuning")
+            self.assertEqual(tune.status_code, 200, tune.text)
+            self.assertGreaterEqual(tune.json()["rules_needing_tuning"], 1)
+
+            pir = spv.get(f"/api/v1/tickets/{tid}/pir")
+            self.assertEqual(pir.status_code, 200, pir.text)
+            self.assertIn("MITRE ATT&CK", pir.json()["markdown_report"])
+            self.assertIn("FALSE_POSITIVE", pir.json()["markdown_report"])
+
+    def test_52_v8_public_asset_defacement_drift_ssrf_and_accept_baseline(self) -> None:
+        with self.TestClient(self.app) as spv:
+            self._login(spv, "supervisor@transcosmos.local")
+
+            # SSRF metadata URL rejected
+            bad_pub = spv.post(
+                "/api/v1/soc/public-assets",
+                json={
+                    "name": "Bad Metadata Asset",
+                    "site_code": "SEMARANG",
+                    "url": "https://169.254.169.254/latest/meta-data/",
+                    "domain": "169.254.169.254",
+                },
+            )
+            self.assertEqual(bad_pub.status_code, 400, bad_pub.text)
+
+            assets = spv.get("/api/v1/soc/public-assets", params={"site": "SEMARANG"}).json()
+            self.assertGreaterEqual(len(assets), 1)
+            aid = assets[0]["id"]
+
+            scan = spv.post("/api/v1/soc/public-assets/scan", json={"site_code": "SEMARANG", "simulate_drift_id": aid})
+            self.assertEqual(scan.status_code, 200, scan.text)
+            self.assertEqual(scan.json()["drifts_detected"], 1)
+
+            acc = spv.post(f"/api/v1/soc/public-assets/{aid}/accept-baseline")
+            self.assertEqual(acc.status_code, 200, acc.text)
+            self.assertEqual(acc.json()["last_status"], "BASELINE_OK")
+
+    def test_53_v8_threat_hunting_raw_alerts_and_purple_team_detection_test(self) -> None:
+        with self.TestClient(self.app) as spv, self.TestClient(self.app) as l1:
+            self._login(spv, "supervisor@transcosmos.local")
+            self._login(l1, "l1.operator@transcosmos.local")
+
+            # Raw IOC search finds phishing alerts by MITRE technique T1566
+            hunt = spv.get("/api/v1/soc/hunt/alerts", params={"mitre": "T1566"})
+            self.assertEqual(hunt.status_code, 200, hunt.text)
+            self.assertGreaterEqual(len(hunt.json()), 1)
+            self.assertEqual(hunt.json()[0]["mitre_technique_id"], "T1566")
+
+            # L1 cannot run purple team detection test -> 403
+            self.assertEqual(l1.post("/api/v1/soc/detection-test", json={}).status_code, 403)
+
+            pt = spv.post("/api/v1/soc/detection-test", json={})
+            self.assertEqual(pt.status_code, 200, pt.text)
+            self.assertEqual(pt.json()["total_hypotheses"], 5)
+            self.assertEqual(pt.json()["passed"], 5, pt.text)
+
+    def test_54_v8_monthly_soc_report_json_and_markdown_download(self) -> None:
+        with self.TestClient(self.app) as anon, self.TestClient(self.app) as mgr:
+            self.assertEqual(anon.get("/api/v1/soc/reports/monthly").status_code, 401)
+            self._login(mgr, "manager@transcosmos.local")
+
+            rep = mgr.get("/api/v1/soc/reports/monthly")
+            self.assertEqual(rep.status_code, 200, rep.text)
+            self.assertIn("total_alerts", rep.json()["metrics"])
+            self.assertIn("fp_rate_pct", rep.json()["metrics"])
+
+            md = mgr.get("/api/v1/soc/reports/monthly", params={"format": "markdown"})
+            self.assertEqual(md.status_code, 200)
+            self.assertIn("text/markdown", md.headers.get("content-type", ""))
+            self.assertIn("Monthly IT Security & SNOC Executive Report", md.text)
+
+    def test_55_v8_call_tree_service_requests_maintenance_notify_and_case10(self) -> None:
+        with self.TestClient(self.app) as spv, self.TestClient(self.app) as l1:
+            self._login(spv, "supervisor@transcosmos.local")
+            self._login(l1, "l1.operator@transcosmos.local")
+
+            # Call-tree create & delete
+            ct = spv.post(
+                "/api/v1/soc/call-tree",
+                json={
+                    "site_code": "SEMARANG",
+                    "priority_order": 3,
+                    "full_name": "Test On-Call Lead",
+                    "role_title": "L3 Incident Commander",
+                    "phone": "+62-811-9999-001",
+                    "email": "ic@transcosmos.local",
+                    "notify_method": "PHONE_AND_EMAIL",
+                },
+            )
+            self.assertEqual(ct.status_code, 201, ct.text)
+            self.assertEqual(spv.delete(f"/api/v1/soc/call-tree/{ct.json()['id']}").status_code, 200)
+
+            # Service Request queue SLA check
+            sr = l1.post(
+                "/api/v1/soc/service-requests",
+                json={
+                    "site_code": "SEMARANG",
+                    "request_type": "RULE_CREATION",
+                    "title": "New Wazuh rule for S3 bucket exposure",
+                    "description": "Create custom detection rule with MITRE persistence tag.",
+                },
+            )
+            self.assertEqual(sr.status_code, 201, sr.text)
+            self.assertEqual(sr.json()["first_response_sla_hours"], 1)
+            self.assertEqual(sr.json()["completion_sla_hours"], 420)
+            self.assertEqual(
+                l1.patch(f"/api/v1/soc/service-requests/{sr.json()['id']}", json={"status": "COMPLETED"}).status_code,
+                403,
+            )
+            done_sr = spv.patch(
+                f"/api/v1/soc/service-requests/{sr.json()['id']}",
+                json={"status": "COMPLETED", "assigned_to": "supervisor@transcosmos.local"},
+            )
+            self.assertEqual(done_sr.status_code, 200, done_sr.text)
+            self.assertEqual(done_sr.json()["status"], "COMPLETED")
+
+            # Maintenance Window emits ChatOps notice
+            before_n = len(spv.get("/api/v1/ops/notifications").json())
+            mw = spv.post(
+                "/api/v1/ops/maintenance",
+                json={
+                    "site_code": "SEMARANG",
+                    "target_scope": "app-cx-smg-01",
+                    "reason": "Kernel security patching window",
+                    "duration_minutes": 30,
+                },
+            )
+            self.assertEqual(mw.status_code, 201, mw.text)
+            notifs = spv.get("/api/v1/ops/notifications").json()
+            self.assertGreaterEqual(len(notifs), before_n)
+            self.assertTrue(any("MAINTENANCE NOTICE" in n["title"] for n in notifs))
+            spv.delete(f"/api/v1/ops/maintenance/{mw.json()['id']}")
+
+            # Case 10 E2E simulator
+            c10 = spv.post("/api/v1/simulator/run/case10_v8_soc_maturity_phishing_owasp_defacement")
+            self.assertEqual(c10.status_code, 200, c10.text)
+            self.assertIsNotNone(c10.json()["metrics"]["phishing_ticket"])
+            self.assertIsNotNone(c10.json()["metrics"]["owasp_sqli_ticket"])
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@
     enterprise: { titleKey: "tab_enterprise_title", subKey: "tab_enterprise_sub" },
     connectors: { titleKey: "tab_connectors_title", subKey: "tab_connectors_sub" },
     admin: { titleKey: "tab_admin_title", subKey: "tab_admin_sub" },
+    soc: { titleKey: "tab_soc_title", subKey: "tab_soc_sub" },
   };
 
   let liveEventSource = null;
@@ -655,6 +656,19 @@
       renderAnalyticsCharts(analytics);
       renderCmdbTopology(topo);
       renderAdminV7(policies, ssoMeta, users, sessions);
+
+      const monthEl = el("soc-report-month");
+      const monthParam = monthEl && monthEl.value ? `&month=${encodeURIComponent(monthEl.value)}` : "";
+      const [mitreData, tuningData, pubAssets, callTree, serviceReqs, rawAlerts, monthlyRep] = await Promise.all([
+        apiFetch(`/api/v1/soc/mitre-matrix${q}`),
+        apiFetch(`/api/v1/soc/rule-tuning${q}`),
+        apiFetch(`/api/v1/soc/public-assets${q}`),
+        apiFetch(`/api/v1/soc/call-tree${q}`),
+        apiFetch(`/api/v1/soc/service-requests${q}`),
+        apiFetch(`/api/v1/soc/hunt/alerts${q ? `${q}&limit=40` : "?limit=40"}`),
+        apiFetch(`/api/v1/soc/reports/monthly${q ? `${q}${monthParam}` : (monthParam ? `?${monthParam.slice(1)}` : "")}`),
+      ]);
+      renderSocMaturityV8(mitreData, tuningData, pubAssets, callTree, serviceReqs, rawAlerts, monthlyRep);
     } catch (err) {
       el("global-error-text").textContent = err.message;
       errBanner.classList.remove("hidden");
@@ -676,6 +690,12 @@
       el("drawer-status").textContent = `${tick.status} (SLA ${tick.sla_minutes} ${t("js_min_short")})`;
       el("drawer-events").textContent = `${tick.event_count} ${t("js_events_unit")}`;
       el("drawer-runbook").textContent = tick.runbook_ref;
+      el("drawer-mitre-badge").textContent = `MITRE: ${tick.mitre_technique_id || "-"} (${tick.mitre_tactic || "-"})`;
+      el("drawer-disp-badge").textContent = tick.triage_disposition || "PENDING";
+      el("drawer-disp-badge").className = `badge badge-${tick.triage_disposition === "TRUE_POSITIVE" ? "danger" : (tick.triage_disposition === "FALSE_POSITIVE" ? "warn" : "neutral")}`;
+      el("tr-disposition").value = tick.triage_disposition || "PENDING";
+      el("tr-tuning-note").value = tick.tuning_note || "";
+      el("tr-war-room").value = tick.war_room_url || "";
       el("drawer-copilot-panel").classList.add("hidden");
       el("drawer-copilot-body").replaceChildren();
 
@@ -1535,6 +1555,281 @@
       await refreshAllData();
     } catch (err) {
       showToast(err.message, true);
+    }
+  }
+
+  function renderSocReportKpis(rep) {
+    const strip = el("soc-report-kpis");
+    if (!strip || !rep) return;
+    strip.replaceChildren();
+    const m = rep.metrics || {};
+    const items = [
+      ["Alerts", `${m.total_alerts ?? 0}`],
+      ["Noise Cut", `${m.noise_cut_pct ?? 0}%`],
+      ["SLA OK", `${m.sla_compliance_pct ?? 100}%`],
+      ["TP / FP", `${m.true_positive ?? 0} / ${m.false_positive ?? 0}`],
+      ["FP Rate", `${m.fp_rate_pct ?? 0}%`],
+      ["MTTA/MTTR", `${m.avg_mtta_minutes ?? 0}/${m.avg_mttr_minutes ?? 0}m`],
+    ];
+    for (const [k, v] of items) {
+      const box = document.createElement("div");
+      box.className = "soc-kpi-mini";
+      const lbl = document.createElement("span");
+      lbl.className = "cell-sub";
+      lbl.textContent = k;
+      const val = document.createElement("strong");
+      val.className = "tabular";
+      val.textContent = v;
+      box.append(lbl, val);
+      strip.appendChild(box);
+    }
+  }
+
+  function renderHuntAlertsTable(rows) {
+    const body = el("soc-hunt-tbody");
+    if (!body) return;
+    body.replaceChildren();
+    for (const a of (rows || []).slice(0, 35)) {
+      const tr = document.createElement("tr");
+      const tdTime = document.createElement("td");
+      tdTime.textContent = `${String(a.created_at).replace("T", " ").slice(0, 19)}`;
+      const srcSub = document.createElement("span");
+      srcSub.className = "cell-sub";
+      srcSub.textContent = `${a.source_type}/${a.source_tool} • ${a.site_code}`;
+      tdTime.appendChild(srcSub);
+
+      const tdHost = document.createElement("td");
+      const hSt = document.createElement("strong");
+      hSt.textContent = a.host;
+      const ipSub = document.createElement("span");
+      ipSub.className = "cell-sub";
+      ipSub.textContent = a.src_ip || "-";
+      tdHost.append(hSt, ipSub);
+
+      const tdRule = document.createElement("td");
+      tdRule.appendChild(makeBadge(a.rule_id, "info"));
+      const mSub = document.createElement("span");
+      mSub.className = "cell-sub";
+      mSub.textContent = `${a.mitre_technique_id || "-"} (${a.mitre_tactic || "-"})`;
+      tdRule.appendChild(mSub);
+
+      const tdSum = document.createElement("td");
+      tdSum.textContent = a.title;
+      const stSub = document.createElement("span");
+      stSub.className = "cell-sub";
+      stSub.textContent = a.suppressed_reason ? `SUPPRESSED: ${a.suppressed_reason}` : (a.is_duplicate ? "DEDUPLICATED" : "PRIMARY");
+      tdSum.appendChild(stSub);
+
+      tr.append(tdTime, tdHost, tdRule, tdSum);
+      body.appendChild(tr);
+    }
+  }
+
+  function renderSocMaturityV8(mitreData, tuningData, pubAssets, callTree, serviceReqs, rawAlerts, monthlyRep) {
+    const isSpvOrMgr = state.user && (state.user.role === "SUPERVISOR" || state.user.role === "MANAGER");
+    const monthEl = el("soc-report-month");
+    if (monthEl && !monthEl.value && monthlyRep && monthlyRep.month) {
+      monthEl.value = monthlyRep.month;
+    }
+    renderSocReportKpis(monthlyRep);
+
+    const badge = el("soc-mitre-summary-badge");
+    if (badge && mitreData) {
+      badge.textContent = `${mitreData.techniques_with_hits}/${mitreData.catalog_size} (${mitreData.active_hit_ratio_pct}%)`;
+    }
+    const grid = el("soc-mitre-grid");
+    if (grid && mitreData) {
+      grid.replaceChildren();
+      for (const item of mitreData.matrix || []) {
+        const cell = document.createElement("div");
+        cell.className = `mitre-cell ${item.status === "ACTIVE" ? "mitre-active" : "mitre-ready"}`;
+        const top = document.createElement("div");
+        top.className = "mitre-top";
+        const idEl = document.createElement("strong");
+        idEl.textContent = item.technique_id;
+        const cntEl = makeBadge(`${item.total_hits} hits`, item.status === "ACTIVE" ? "danger" : "neutral");
+        top.append(idEl, cntEl);
+        const nameEl = document.createElement("div");
+        nameEl.textContent = item.technique_name;
+        const tacEl = document.createElement("span");
+        tacEl.className = "cell-sub";
+        tacEl.textContent = item.tactic;
+        cell.append(top, nameEl, tacEl);
+        grid.appendChild(cell);
+      }
+    }
+
+    const tuningBadge = el("nav-badge-tuning");
+    if (tuningBadge && tuningData) {
+      tuningBadge.textContent = String(tuningData.rules_needing_tuning || 0);
+    }
+    const tBody = el("soc-tuning-tbody");
+    if (tBody && tuningData) {
+      tBody.replaceChildren();
+      for (const r of tuningData.rules || []) {
+        const tr = document.createElement("tr");
+        const tdR = document.createElement("td");
+        const rs = document.createElement("strong");
+        rs.textContent = r.rule_id;
+        const ms = document.createElement("span");
+        ms.className = "cell-sub";
+        ms.textContent = r.mitre;
+        tdR.append(rs, ms);
+
+        const tdD = document.createElement("td");
+        tdD.className = "tabular";
+        tdD.textContent = `${r.true_positive} / ${r.benign_positive} / ${r.false_positive}`;
+
+        const tdRec = document.createElement("td");
+        tdRec.appendChild(makeBadge(`${r.fp_rate_pct}% FP${r.needs_tuning ? " • TUNE" : ""}`, r.needs_tuning ? "danger" : "success"));
+        const rc = document.createElement("span");
+        rc.className = "cell-sub";
+        rc.textContent = r.recommendation;
+        tdRec.appendChild(rc);
+        tr.append(tdR, tdD, tdRec);
+        tBody.appendChild(tr);
+      }
+    }
+
+    renderHuntAlertsTable(rawAlerts);
+
+    const pBody = el("soc-pub-tbody");
+    if (pBody) {
+      pBody.replaceChildren();
+      for (const p of pubAssets || []) {
+        const tr = document.createElement("tr");
+        const tdN = document.createElement("td");
+        const ns = document.createElement("strong");
+        ns.textContent = p.name;
+        const ds = document.createElement("span");
+        ds.className = "cell-sub";
+        ds.textContent = `${p.domain} • ${p.site_code}`;
+        tdN.append(ns, ds);
+
+        const tdS = document.createElement("td");
+        tdS.appendChild(makeBadge(p.last_status, p.last_status === "BASELINE_OK" ? "success" : "danger"));
+        if (p.last_diff_summary) {
+          const df = document.createElement("span");
+          df.className = "cell-sub";
+          df.textContent = p.last_diff_summary;
+          tdS.appendChild(df);
+        }
+
+        const tdC = document.createElement("td");
+        if (isSpvOrMgr) {
+          const accBtn = document.createElement("button");
+          accBtn.type = "button";
+          accBtn.className = "btn btn-secondary btn-sm";
+          accBtn.textContent = "Accept Baseline";
+          accBtn.addEventListener("click", async () => {
+            try {
+              await apiFetch(`/api/v1/soc/public-assets/${p.id}/accept-baseline`, { method: "POST" });
+              showToast(`Baseline ${p.domain} updated.`);
+              await refreshAllData();
+            } catch (err) {
+              showToast(err.message, true);
+            }
+          });
+          tdC.appendChild(accBtn);
+        } else {
+          tdC.appendChild(makeBadge(t("js_readonly"), "neutral"));
+        }
+        tr.append(tdN, tdS, tdC);
+        pBody.appendChild(tr);
+      }
+    }
+
+    const cBody = el("soc-call-tbody");
+    if (cBody) {
+      cBody.replaceChildren();
+      for (const c of callTree || []) {
+        const tr = document.createElement("tr");
+        const tdP = document.createElement("td");
+        tdP.append(makeBadge(`#${c.priority_order}`, "info"), document.createTextNode(` ${c.site_code}`));
+
+        const tdN = document.createElement("td");
+        const cs = document.createElement("strong");
+        cs.textContent = c.full_name;
+        const cr = document.createElement("span");
+        cr.className = "cell-sub";
+        cr.textContent = c.role_title;
+        tdN.append(cs, cr);
+
+        const tdM = document.createElement("td");
+        tdM.textContent = `${c.phone} • ${c.email}`;
+        const ms = document.createElement("span");
+        ms.className = "cell-sub";
+        ms.textContent = c.notify_method;
+        tdM.appendChild(ms);
+
+        const tdCtrl = document.createElement("td");
+        if (isSpvOrMgr) {
+          const dBtn = document.createElement("button");
+          dBtn.type = "button";
+          dBtn.className = "btn btn-danger-outline btn-sm";
+          dBtn.textContent = t("js_btn_del");
+          dBtn.addEventListener("click", async () => {
+            try {
+              await apiFetch(`/api/v1/soc/call-tree/${c.id}`, { method: "DELETE" });
+              showToast(`Contact ${c.full_name} removed.`);
+              await refreshAllData();
+            } catch (err) {
+              showToast(err.message, true);
+            }
+          });
+          tdCtrl.appendChild(dBtn);
+        }
+        tr.append(tdP, tdN, tdM, tdCtrl);
+        cBody.appendChild(tr);
+      }
+    }
+
+    const srBody = el("soc-sr-tbody");
+    if (srBody) {
+      srBody.replaceChildren();
+      for (const s of serviceReqs || []) {
+        const tr = document.createElement("tr");
+        const tdReq = document.createElement("td");
+        const rc = document.createElement("strong");
+        rc.textContent = s.request_code;
+        const rt = document.createElement("span");
+        rt.className = "cell-sub";
+        rt.textContent = `${s.request_type} • ${s.site_code}`;
+        tdReq.append(rc, rt);
+
+        const tdT = document.createElement("td");
+        tdT.textContent = s.title;
+        const ts = document.createElement("span");
+        ts.className = "cell-sub";
+        ts.textContent = `SLA FR ${s.first_response_sla_hours}h / Done ${s.completion_sla_hours}h • ${s.requester_email}`;
+        tdT.appendChild(ts);
+
+        const tdC = document.createElement("td");
+        tdC.appendChild(makeBadge(s.status, s.status === "COMPLETED" ? "success" : (s.status === "IN_PROGRESS" ? "warn" : "info")));
+        if (isSpvOrMgr && s.status !== "COMPLETED") {
+          const nextSt = s.status === "OPEN" ? "IN_PROGRESS" : "COMPLETED";
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "btn btn-secondary btn-sm";
+          btn.textContent = nextSt === "IN_PROGRESS" ? "Start" : "Complete";
+          btn.addEventListener("click", async () => {
+            try {
+              await apiFetch(`/api/v1/soc/service-requests/${s.id}`, {
+                method: "PATCH",
+                body: JSON.stringify({ status: nextSt, assigned_to: state.user.email }),
+              });
+              showToast(`${s.request_code} -> ${nextSt}`);
+              await refreshAllData();
+            } catch (err) {
+              showToast(err.message, true);
+            }
+          });
+          tdC.appendChild(document.createTextNode(" "));
+          tdC.appendChild(btn);
+        }
+        tr.append(tdReq, tdT, tdC);
+        srBody.appendChild(tr);
+      }
     }
   }
 
@@ -2520,6 +2815,174 @@
         });
         el("user-create-form").reset();
         showToast(`Account ${u.email} (${u.role}) created.`);
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("drawer-triage-form").addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      if (!state.selectedTicketId) return;
+      try {
+        const updated = await apiFetch(`/api/v1/tickets/${state.selectedTicketId}/triage`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            triage_disposition: el("tr-disposition").value,
+            tuning_note: el("tr-tuning-note").value.trim() || null,
+            war_room_url: el("tr-war-room").value.trim() || null,
+          }),
+        });
+        el("drawer-disp-badge").textContent = updated.triage_disposition;
+        showToast(`Triage ${updated.ticket_code} saved: ${updated.triage_disposition}.`);
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("soc-hunt-form").addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      const params = new URLSearchParams();
+      if (state.user && state.user.site_code === "ALL" && state.siteFilter !== "ALL") params.set("site", state.siteFilter);
+      if (el("hunt-q").value.trim()) params.set("q", el("hunt-q").value.trim());
+      if (el("hunt-ip").value.trim()) params.set("src_ip", el("hunt-ip").value.trim());
+      if (el("hunt-host").value.trim()) params.set("host", el("hunt-host").value.trim());
+      if (el("hunt-mitre").value.trim()) params.set("mitre", el("hunt-mitre").value.trim());
+      try {
+        const rows = await apiFetch(`/api/v1/soc/hunt/alerts?${params.toString()}`);
+        renderHuntAlertsTable(rows);
+        showToast(`Found ${rows.length} raw alert(s).`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("soc-purple-run-btn").addEventListener("click", async () => {
+      try {
+        const res = await apiFetch("/api/v1/soc/detection-test", { method: "POST", body: JSON.stringify({}) });
+        const body = el("soc-purple-tbody");
+        body.replaceChildren();
+        for (const r of res.results || []) {
+          const tr = document.createElement("tr");
+          const tdH = document.createElement("td");
+          tdH.textContent = r.label;
+          const tdM = document.createElement("td");
+          tdM.textContent = `${r.mitre_mapped} • [${(r.matched_workflows || []).join(", ")}]`;
+          const tdS = document.createElement("td");
+          tdS.appendChild(makeBadge(r.status, r.status === "PASS" ? "success" : "danger"));
+          tr.append(tdH, tdM, tdS);
+          body.appendChild(tr);
+        }
+        showToast(`Detection test: ${res.passed}/${res.total_hypotheses} PASS.`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("soc-report-refresh-btn").addEventListener("click", async () => {
+      const m = el("soc-report-month").value;
+      const params = new URLSearchParams();
+      if (state.user && state.user.site_code === "ALL" && state.siteFilter !== "ALL") params.set("site", state.siteFilter);
+      if (m) params.set("month", m);
+      try {
+        const rep = await apiFetch(`/api/v1/soc/reports/monthly?${params.toString()}`);
+        renderSocReportKpis(rep);
+        showToast(`Monthly SOC Report ${rep.month} loaded.`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("soc-report-dl-btn").addEventListener("click", async () => {
+      const m = el("soc-report-month").value;
+      const params = new URLSearchParams({ format: "markdown" });
+      if (state.user && state.user.site_code === "ALL" && state.siteFilter !== "ALL") params.set("site", state.siteFilter);
+      if (m) params.set("month", m);
+      try {
+        const md = await apiFetch(`/api/v1/soc/reports/monthly?${params.toString()}`);
+        const blob = new Blob([typeof md === "string" ? md : JSON.stringify(md)], { type: "text/markdown;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `snoc-monthly-soc-report-${m || "current"}.md`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+        showToast("Monthly SOC Report downloaded.");
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("soc-pub-scan-btn").addEventListener("click", async () => {
+      try {
+        const res = await apiFetch("/api/v1/soc/public-assets/scan", { method: "POST", body: JSON.stringify({}) });
+        showToast(`Public asset scan: ${res.assets_checked} checked, ${res.drifts_detected} drift(s).`);
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("soc-pub-form").addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      try {
+        await apiFetch("/api/v1/soc/public-assets", {
+          method: "POST",
+          body: JSON.stringify({
+            name: el("pub-name").value.trim(),
+            domain: el("pub-domain").value.trim(),
+            site_code: el("pub-site").value,
+            url: el("pub-url").value.trim(),
+          }),
+        });
+        el("soc-pub-form").reset();
+        showToast("Public asset monitor added.");
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("soc-call-form").addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      try {
+        await apiFetch("/api/v1/soc/call-tree", {
+          method: "POST",
+          body: JSON.stringify({
+            full_name: el("ct-name").value.trim(),
+            role_title: el("ct-role").value.trim(),
+            priority_order: Number(el("ct-prio").value) || 1,
+            phone: el("ct-phone").value.trim(),
+            email: el("ct-email").value.trim(),
+            site_code: el("ct-site").value,
+            notify_method: "PHONE_AND_EMAIL",
+          }),
+        });
+        el("soc-call-form").reset();
+        showToast("Call-tree contact saved.");
+        await refreshAllData();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    el("soc-sr-form").addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      try {
+        const sr = await apiFetch("/api/v1/soc/service-requests", {
+          method: "POST",
+          body: JSON.stringify({
+            request_type: el("sr-type").value,
+            site_code: el("sr-site").value,
+            title: el("sr-title").value.trim(),
+            description: el("sr-desc").value.trim(),
+          }),
+        });
+        el("soc-sr-form").reset();
+        showToast(`Service request ${sr.request_code} created.`);
         await refreshAllData();
       } catch (err) {
         showToast(err.message, true);

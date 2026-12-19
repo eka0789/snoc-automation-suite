@@ -189,6 +189,11 @@
           <span class="nav-dot" aria-hidden="true"></span>
           <span data-i18n="nav_admin">Users, Escalation &amp; SSO (v7.0)</span>
         </button>
+        <button type="button" class="nav-item" data-tab="soc" role="tab" aria-selected="false">
+          <span class="nav-dot" aria-hidden="true"></span>
+          <span data-i18n="nav_soc">SOC Maturity &amp; Hunting (v8.0)</span>
+          <span id="nav-badge-tuning" class="nav-pill nav-pill-warn tabular">0</span>
+        </button>
       </nav>
 
       <div class="sidebar-footer">
@@ -461,6 +466,19 @@
               <p class="sim-compare" data-i18n="sim_c9_auto">Otomasi: Cloud CMDB tersinkron otomatis, webhook PRTG dipetakan dinamis via JSONPath, Syslog link-down terkorelasi, &amp; Guardrail Cloudflare WAF siap disetujui.</p>
               <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case9_v6_universal_connectors_cloud_network" data-i18n="sim_c9_btn">
                 Jalankan Simulasi 9 (v6.0)
+              </button>
+            </article>
+
+            <article class="sim-card sim-card-wide stagger-6">
+              <div class="sim-top">
+                <span class="badge badge-danger" data-i18n="sim_c10_badge">Case 10 (v8.0) &bull; Phishing, OWASP SQLi &amp; Web Defacement</span>
+                <span class="sim-metric" data-i18n="sim_c10_metric">MITRE T1566 / T1190 / T1491</span>
+              </div>
+              <h4 data-i18n="sim_c10_title">Phishing Email + OWASP SQLi WAF + Public Defacement Drift + TP/FP Tuning</h4>
+              <p class="sim-compare" data-i18n="sim_c10_man">Manual: Ancaman phishing, SQLi, &amp; defacement web publik tidak terpetakan ke MITRE ATT&amp;CK maupun laporan bulanan SOC.</p>
+              <p class="sim-compare" data-i18n="sim_c10_auto">Otomasi: Seluruh alert otomatis berlabel MITRE &amp; playbook, Public Asset Monitor mendeteksi drift hash/header, siap ditriase TP/FP.</p>
+              <button type="button" class="btn btn-primary btn-sm sim-run-btn" data-case="case10_v8_soc_maturity_phishing_owasp_defacement" data-i18n="sim_c10_btn">
+                Jalankan Simulasi 10 (v8.0)
               </button>
             </article>
           </div>
@@ -1433,6 +1451,233 @@ Remote Site Collector CLI (Cabang di balik NAT):
             </div>
           </div>
         </section>
+
+        <!-- TAB 11: SOC MATURITY, MITRE ATT&CK, THREAT HUNTING & PUBLIC ASSETS (v8.0) -->
+        <section id="tab-soc" class="tab-panel">
+          <div class="grid-two-col">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 data-i18n="soc_report_title">Laporan Bulanan Eksekutif IT Security SOC</h3>
+                  <p class="card-sub" data-i18n="soc_report_sub">Rekap otomatis volume alert, rasio TP/FP, Top MITRE, MTTA/MTTR, SLA &amp; CVE siap cetak.</p>
+                </div>
+                <div class="inline-btn-group">
+                  <input id="soc-report-month" type="month" class="text-input input-compact" aria-label="Bulan Laporan SOC">
+                  <button id="soc-report-refresh-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="soc_report_gen">Muat</button>
+                  <button id="soc-report-dl-btn" type="button" class="btn btn-primary btn-sm" data-i18n="soc_report_dl">Unduh (.md)</button>
+                </div>
+              </div>
+              <div id="soc-report-kpis" class="soc-kpi-strip"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 data-i18n="soc_purple_title">Purple-Team Detection Validation Test</h3>
+                  <p class="card-sub" data-i18n="soc_purple_sub">Uji kering (dry-run) 5 hipotesis serangan terhadap playbook YAML &amp; tag MITRE ATT&amp;CK.</p>
+                </div>
+                <button id="soc-purple-run-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="soc_purple_btn">Uji Deteksi</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th data-i18n="soc_pt_h_hyp">Hipotesis Serangan</th>
+                      <th data-i18n="soc_pt_h_mitre">MITRE &amp; Playbook</th>
+                      <th data-i18n="soc_pt_h_status">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="soc-purple-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 data-i18n="soc_mitre_title">MITRE ATT&amp;CK Coverage &amp; Hit Matrix</h3>
+                <p class="card-sub" data-i18n="soc_mitre_sub">Pemetaan otomatis rule Wazuh/WAF/NOC ke taktik &amp; teknik MITRE ATT&amp;CK.</p>
+              </div>
+              <span id="soc-mitre-summary-badge" class="badge badge-info tabular">0% active</span>
+            </div>
+            <div id="soc-mitre-grid" class="mitre-grid"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 data-i18n="soc_hunt_title">Threat Hunting &amp; Pencarian Log Alert Mentah (IOC Search)</h3>
+                <p class="card-sub" data-i18n="soc_hunt_sub">Cari indikator lintas seluruh alert termasuk yang terdeduplikasi &amp; ter-suppress maintenance.</p>
+              </div>
+            </div>
+            <form id="soc-hunt-form" class="hunt-form-grid">
+              <input id="hunt-q" type="text" class="text-input" data-i18n-placeholder="soc_hunt_q_ph" placeholder="Keyword judul / raw log...">
+              <input id="hunt-ip" type="text" class="text-input" data-i18n-placeholder="soc_hunt_ip_ph" placeholder="Source IP (mis. 185.220...)">
+              <input id="hunt-host" type="text" class="text-input" data-i18n-placeholder="soc_hunt_host_ph" placeholder="Hostname">
+              <input id="hunt-mitre" type="text" class="text-input" data-i18n-placeholder="soc_hunt_mitre_ph" placeholder="MITRE (mis. T1110)">
+              <button type="submit" class="btn btn-primary btn-sm" data-i18n="soc_hunt_btn">Cari IOC</button>
+            </form>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="soc_h_time">Waktu / Source</th>
+                    <th data-i18n="soc_h_host">Host &amp; IP</th>
+                    <th data-i18n="soc_h_rule">Rule &amp; MITRE</th>
+                    <th data-i18n="soc_h_summary">Judul &amp; Status Dedup</th>
+                  </tr>
+                </thead>
+                <tbody id="soc-hunt-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="grid-two-col">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 data-i18n="soc_tuning_title">Analitik False Positive &amp; Rekomendasi Tuning Rule SIEM</h3>
+                  <p class="card-sub" data-i18n="soc_tuning_sub">Deteksi otomatis rule berisik (FP &ge; 30%) dari klasifikasi triase TP/BP/FP analis.</p>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th data-i18n="soc_t_h_rule">Rule &amp; MITRE</th>
+                      <th data-i18n="soc_t_h_dist">TP / BP / FP</th>
+                      <th data-i18n="soc_t_h_rec">FP Rate &amp; Rekomendasi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="soc-tuning-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 data-i18n="soc_pub_title">Monitor Perubahan Aset Publik &amp; Web Defacement</h3>
+                  <p class="card-sub" data-i18n="soc_pub_sub">Pantau SHA-256 body HTML, security headers (CSP/HSTS), dan perubahan DNS publik.</p>
+                </div>
+                <button id="soc-pub-scan-btn" type="button" class="btn btn-primary btn-sm" data-i18n="soc_pub_scan">Scan Sekarang</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th data-i18n="soc_p_h_name">Aset &amp; Domain</th>
+                      <th data-i18n="soc_p_h_status">Status &amp; Diff</th>
+                      <th data-i18n="soc_p_h_ctrl">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="soc-pub-tbody"></tbody>
+                </table>
+              </div>
+              <form id="soc-pub-form" class="card-inset stack-sm">
+                <h4 data-i18n="soc_pub_add_title">Tambah Aset Publik Baru (Supervisor / Manager)</h4>
+                <div class="grid-three-col">
+                  <input id="pub-name" type="text" required class="text-input" data-i18n-placeholder="soc_pub_name_ph" placeholder="Nama Layanan">
+                  <input id="pub-domain" type="text" required class="text-input" placeholder="portal.perusahaan.co.id">
+                  <select id="pub-site" class="select-input">
+                    <option value="SEMARANG">SEMARANG</option>
+                    <option value="HQ_JAKARTA">HQ_JAKARTA</option>
+                  </select>
+                </div>
+                <div class="form-row">
+                  <input id="pub-url" type="url" required class="text-input" placeholder="https://portal.perusahaan.co.id/">
+                  <button type="submit" class="btn btn-secondary btn-sm" data-i18n="soc_pub_add_btn">Tambah Aset</button>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <div class="grid-two-col">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 data-i18n="soc_call_title">Escalation Call-Tree Directory</h3>
+                  <p class="card-sub" data-i18n="soc_call_sub">Urutan kontak berjenjang insiden High Risk (Primary &rarr; Secondary &rarr; Executive).</p>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th data-i18n="soc_c_h_prio">Urutan &amp; Site</th>
+                      <th data-i18n="soc_c_h_name">Nama &amp; Role</th>
+                      <th data-i18n="soc_c_h_contact">Kontak &amp; Metode</th>
+                      <th data-i18n="soc_c_h_ctrl">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="soc-call-tbody"></tbody>
+                </table>
+              </div>
+              <form id="soc-call-form" class="card-inset stack-sm">
+                <h4 data-i18n="soc_call_add_title">Tambah Kontak Call-Tree</h4>
+                <div class="grid-three-col">
+                  <input id="ct-name" type="text" required class="text-input" data-i18n-placeholder="soc_ct_name_ph" placeholder="Nama Lengkap">
+                  <input id="ct-role" type="text" required class="text-input" data-i18n-placeholder="soc_ct_role_ph" placeholder="Jabatan / Tier">
+                  <input id="ct-prio" type="number" min="1" max="20" value="1" class="text-input">
+                </div>
+                <div class="grid-three-col">
+                  <input id="ct-phone" type="text" required class="text-input" placeholder="+62-811-xxxx">
+                  <input id="ct-email" type="email" required class="text-input" placeholder="lead@company.local">
+                  <select id="ct-site" class="select-input">
+                    <option value="ALL">ALL</option>
+                    <option value="SEMARANG">SEMARANG</option>
+                    <option value="HQ_JAKARTA">HQ_JAKARTA</option>
+                  </select>
+                </div>
+                <button type="submit" class="btn btn-secondary btn-sm" data-i18n="soc_ct_add_btn">Simpan Kontak</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 data-i18n="soc_sr_title">Antrean Service &amp; Security Tuning Request</h3>
+                  <p class="card-sub" data-i18n="soc_sr_sub">SLA standar: First Response 1 jam &bull; Tuning 24 jam &bull; Rule Creation 2.5 minggu.</p>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th data-i18n="soc_sr_h_req">Kode &amp; Jenis</th>
+                      <th data-i18n="soc_sr_h_title">Judul &amp; SLA</th>
+                      <th data-i18n="soc_sr_h_ctrl">Status &amp; Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="soc-sr-tbody"></tbody>
+                </table>
+              </div>
+              <form id="soc-sr-form" class="card-inset stack-sm">
+                <h4 data-i18n="soc_sr_add_title">Ajukan Tuning / Rule Creation Request</h4>
+                <div class="grid-three-col">
+                  <select id="sr-type" class="select-input">
+                    <option value="SIEM_TUNING">SIEM_TUNING (24h)</option>
+                    <option value="ENDPOINT_TUNING">ENDPOINT_TUNING (24h)</option>
+                    <option value="WAF_TUNING">WAF_TUNING (24h)</option>
+                    <option value="RULE_CREATION">RULE_CREATION (420h)</option>
+                    <option value="THREAT_INVESTIGATION">THREAT_INVESTIGATION (72h)</option>
+                    <option value="GENERAL_INQUIRY">GENERAL_INQUIRY (72h)</option>
+                  </select>
+                  <select id="sr-site" class="select-input">
+                    <option value="SEMARANG">SEMARANG</option>
+                    <option value="HQ_JAKARTA">HQ_JAKARTA</option>
+                  </select>
+                  <input id="sr-title" type="text" required class="text-input" data-i18n-placeholder="soc_sr_title_ph" placeholder="Judul Permintaan">
+                </div>
+                <div class="form-row">
+                  <input id="sr-desc" type="text" required class="text-input" data-i18n-placeholder="soc_sr_desc_ph" placeholder="Rincian kebutuhan rule / tuning...">
+                  <button type="submit" class="btn btn-primary btn-sm" data-i18n="soc_sr_add_btn">Kirim Request</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
       </main>
     </div>
   </div>
@@ -1469,6 +1714,36 @@ Remote Site Collector CLI (Cabang di balik NAT):
       <div class="runbook-box">
         <span class="meta-k" data-i18n="drw_runbook_lbl">Runbook Terkait (Auto-Enriched)</span>
         <strong id="drawer-runbook">-</strong>
+        <div class="inline-btn-group">
+          <span id="drawer-mitre-badge" class="badge badge-info">MITRE: -</span>
+          <span id="drawer-disp-badge" class="badge badge-neutral">PENDING</span>
+        </div>
+      </div>
+
+      <div class="card card-inset">
+        <h4 data-i18n="drw_triage_title">Klasifikasi Triase (TP / BP / FP) &amp; War-Room Bridge</h4>
+        <form id="drawer-triage-form" class="stack-sm">
+          <div class="form-row">
+            <div class="form-group">
+              <label for="tr-disposition" data-i18n="drw_triage_disp">Disposisi Triase</label>
+              <select id="tr-disposition" class="select-input">
+                <option value="PENDING">PENDING</option>
+                <option value="TRUE_POSITIVE">TRUE_POSITIVE</option>
+                <option value="BENIGN_POSITIVE">BENIGN_POSITIVE</option>
+                <option value="FALSE_POSITIVE">FALSE_POSITIVE</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="tr-war-room" data-i18n="drw_triage_war">Link War-Room (Opsional HTTPS)</label>
+              <input id="tr-war-room" type="url" class="text-input" placeholder="https://meet.company.com/snoc-p1">
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="tr-tuning-note" data-i18n="drw_triage_note">Catatan Analisis / Tuning Rule SIEM</label>
+            <input id="tr-tuning-note" type="text" class="text-input" data-i18n-placeholder="drw_triage_note_ph" placeholder="Mis. False positive dari vulnerability scanner terjadwal">
+          </div>
+          <button type="submit" class="btn btn-secondary btn-sm" data-i18n="drw_triage_save">Simpan Triase</button>
+        </form>
       </div>
 
       <div id="drawer-recall-box" class="inline-alert inline-alert-info hidden"></div>

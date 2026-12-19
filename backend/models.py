@@ -96,6 +96,11 @@ class Ticket(Base):
     sla_minutes: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
     sla_breached: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     escalation_level: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    mitre_tactic: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    mitre_technique_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    triage_disposition: Mapped[str] = mapped_column(String(24), default="PENDING", nullable=False)  # PENDING | TRUE_POSITIVE | BENIGN_POSITIVE | FALSE_POSITIVE
+    tuning_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    war_room_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     correlation_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     enrichment_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     acknowledged_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
@@ -128,6 +133,8 @@ class Alert(Base):
     ticket_id: Mapped[Optional[int]] = mapped_column(ForeignKey("tickets.id", ondelete="SET NULL"), nullable=True, index=True)
     is_duplicate: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     suppressed_reason: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    mitre_tactic: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    mitre_technique_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
 
     ticket: Mapped[Optional[Ticket]] = relationship(back_populates="alerts")
@@ -465,3 +472,61 @@ class EscalationPolicy(Base):
     updated_by: Mapped[str] = mapped_column(String(120), default="system@transcosmos.local", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class PublicAssetMonitor(Base):
+    """Public-facing website/DNS asset baseline monitor for defacement, security header, and DNS drift."""
+
+    __tablename__ = "public_asset_monitors"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    site_code: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    url: Mapped[str] = mapped_column(String(255), nullable=False)
+    domain: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    baseline_body_sha256: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    baseline_headers_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    baseline_dns_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    last_status: Mapped[str] = mapped_column(String(24), default="BASELINE_OK", nullable=False)  # BASELINE_OK | DRIFT_DETECTED | UNREACHABLE
+    last_diff_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    last_checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
+
+
+class EscalationContact(Base):
+    """Ordered escalation call-tree directory per site (Primary -> Secondary -> Executive)."""
+
+    __tablename__ = "escalation_contacts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    site_code: Mapped[str] = mapped_column(String(32), default="ALL", nullable=False, index=True)
+    priority_order: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    full_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    role_title: Mapped[str] = mapped_column(String(120), nullable=False)
+    phone: Mapped[str] = mapped_column(String(48), nullable=False)
+    email: Mapped[str] = mapped_column(String(120), nullable=False)
+    notify_method: Mapped[str] = mapped_column(String(32), default="PHONE_AND_EMAIL", nullable=False)  # PHONE_AND_EMAIL | EMAIL_AND_TICKET | TELEGRAM_AND_EMAIL
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
+
+
+class SecurityServiceRequest(Base):
+    """Customer/internal security tuning & rule creation request queue with Barracuda-style SLAs."""
+
+    __tablename__ = "security_service_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    request_code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False, index=True)
+    site_code: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    request_type: Mapped[str] = mapped_column(String(32), nullable=False)  # RULE_CREATION | ENDPOINT_TUNING | SIEM_TUNING | WAF_TUNING | THREAT_INVESTIGATION | GENERAL_INQUIRY
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    requester_email: Mapped[str] = mapped_column(String(120), nullable=False)
+    assigned_to: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="OPEN", nullable=False)  # OPEN | IN_PROGRESS | COMPLETED | REJECTED
+    first_response_sla_hours: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    completion_sla_hours: Mapped[int] = mapped_column(Integer, default=24, nullable=False)
+    first_responded_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)

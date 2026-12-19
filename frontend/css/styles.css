@@ -1625,3 +1625,95 @@ body.wallboard-mode .kpi-value {
     grid-template-columns: 1fr;
   }
 }
+
+/* v8.0 Full SOC Maturity: MITRE ATT&CK Matrix, Threat Hunting, Monthly Report & Public Drift */
+.input-compact {
+  width: 148px;
+  min-width: 0;
+}
+
+.soc-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.soc-kpi-mini {
+  padding: 10px 12px;
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.soc-kpi-mini strong {
+  font-size: 16px;
+  color: var(--text-primary);
+}
+
+.mitre-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.mitre-cell {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+}
+
+.mitre-active {
+  border-color: var(--status-danger);
+  background: rgba(217, 45, 32, 0.06);
+}
+
+.mitre-ready {
+  border-color: var(--border-subtle);
+}
+
+.mitre-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.hunt-form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr) auto;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.grid-three-col {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 1120px) {
+  .hunt-form-grid,
+  .grid-three-col,
+  .soc-kpi-strip {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .hunt-form-grid,
+  .grid-three-col,
+  .soc-kpi-strip {
+    grid-template-columns: 1fr;
+  }
+  .input-compact {
+    width: 100%;
+  }
+}

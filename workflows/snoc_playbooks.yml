@@ -61,8 +61,8 @@ workflows:
       notify_chatops: false
 
   - id: wf-synthetic-app-ssl-alert
-    name: "Full-Stack Synthetic App / DB / SSL & K8s Playbook"
-    description: "Ambil diagnostik otomatis saat endpoint aplikasi HTTP/DB gagal atau sertifikat TLS mendekati kedaluwarsa serta eskalasi ChatOps."
+    name: "Full-Stack Synthetic App / DB / SSL & Public Drift Playbook"
+    description: "Ambil diagnostik otomatis saat endpoint aplikasi HTTP/DB gagal, sertifikat TLS mendekati kedaluwarsa, atau web publik mengalami drift."
     enabled: true
     trigger:
       source_type: NOC
@@ -71,6 +71,9 @@ workflows:
         - "SYNTH-TCP-DOWN"
         - "SYNTH-SSL-EXPIRY"
         - "K8S-POD-CRASHLOOP"
+        - "WEB-DEFACEMENT-DRIFT"
+        - "PUBLIC-HEADER-DRIFT"
+        - "DNS-RECORD-DRIFT"
       min_level: 8
     steps:
       - noc_readonly_diagnostics
@@ -93,4 +96,69 @@ workflows:
       - historical_ledger_recall
     guarded_action:
       propose_guardrail_block: false
+      notify_chatops: true
+
+  - id: wf-soc-phishing-email
+    name: "SOC Phishing & DMARC Spoofing Playbook (T1566)"
+    description: "Perkaya IOC pengirim/IP, panggil histori RCA, dan ajukan blokir IP pengirim bila level >= 11."
+    enabled: true
+    trigger:
+      source_type: SOC
+      rule_ids:
+        - "WAZUH-PHISH-001"
+        - "EMAIL-SPOOF-DMARC"
+      min_level: 7
+    steps:
+      - threat_intel_lookup
+      - historical_ledger_recall
+    guarded_action:
+      propose_guardrail_block: true
+      min_level_for_block: 11
+      min_abuse_score: 70
+      action_type: BLOCK_IP_FORTIGATE
+      ttl_hours: 12
+      notify_chatops: true
+
+  - id: wf-soc-malware-ransomware
+    name: "SOC Malware & Ransomware Containment Playbook (T1486)"
+    description: "Isolasi cepat endpoint terdampak via guardrail human-in-the-loop dan eskalasi P1."
+    enabled: true
+    trigger:
+      source_type: SOC
+      rule_ids:
+        - "WAZUH-MALWARE-001"
+        - "EDR-RANSOMWARE-LOCK"
+      min_level: 8
+    steps:
+      - threat_intel_lookup
+      - noc_readonly_diagnostics
+      - historical_ledger_recall
+    guarded_action:
+      propose_guardrail_block: true
+      min_level_for_block: 12
+      min_abuse_score: 60
+      action_type: ISOLATE_HOST_EDR
+      ttl_hours: 24
+      notify_chatops: true
+
+  - id: wf-soc-owasp-web-exploit
+    name: "SOC OWASP Top 10 Web Exploit Playbook (T1190)"
+    description: "Deteksi SQLi, XSS, dan RCE pada aplikasi publik dan usulkan blokir Cloudflare WAF ber-guardrail."
+    enabled: true
+    trigger:
+      source_type: SOC
+      rule_ids:
+        - "WAF-OWASP-SQLI"
+        - "WAF-OWASP-RCE"
+        - "WAF-OWASP-XSS"
+      min_level: 8
+    steps:
+      - threat_intel_lookup
+      - historical_ledger_recall
+    guarded_action:
+      propose_guardrail_block: true
+      min_level_for_block: 11
+      min_abuse_score: 70
+      action_type: BLOCK_IP_CLOUDFLARE_WAF
+      ttl_hours: 12
       notify_chatops: true
