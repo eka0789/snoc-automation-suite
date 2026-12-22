@@ -56,7 +56,7 @@ def _extract_machine_auth(
         key_rec = verify_service_api_key(db, api_key_hdr, required_scope=required_scope)
         if not key_rec:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Service API Key tidak valid atau kurang scope")
-        return f"apikey:{key_rec.key_prefix}@transcosmos.local", "SYSTEM_CI", key_rec.site_code
+        return f"apikey:{key_rec.key_prefix}@snoc-flow.local", "SYSTEM_CI", key_rec.site_code
 
     verify_webhook_hmac(
         raw_body,
@@ -64,7 +64,7 @@ def _extract_machine_auth(
         request.headers.get("X-Webhook-Timestamp"),
         source_header=request.headers.get("X-Webhook-Source") or hmac_source,
     )
-    return f"hmac:{hmac_source}@transcosmos.local", "SYSTEM_CI", "ALL"
+    return f"hmac:{hmac_source}@snoc-flow.local", "SYSTEM_CI", "ALL"
 
 
 # --- 1. Real-Time SSE Event Stream ---

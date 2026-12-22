@@ -2056,7 +2056,7 @@
       const cfg = await apiFetch("/api/v1/system/public-config", {}, false);
       const envBadge = el("env-mode-badge");
       if (envBadge) {
-        envBadge.textContent = `PT Transcosmos Indonesia — ${String(cfg.app_env || "production").toUpperCase()} (${cfg.execution_mode})`;
+        envBadge.textContent = `SNOC-Flow Enterprise — ${String(cfg.app_env || "production").toUpperCase()} (${cfg.execution_mode})`;
       }
       const demoBox = el("demo-accounts-box");
       if (demoBox) {

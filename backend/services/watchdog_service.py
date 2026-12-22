@@ -31,7 +31,7 @@ from backend.services.vuln_service import escalate_overdue_capa, escalate_overdu
 def run_watchdog_cycle(
     db: Session,
     request_id: str = "watchdog-cycle",
-    actor_email: str = "snoc-watchdog@transcosmos.local",
+    actor_email: str = "snoc-watchdog@snoc-flow.local",
     run_probes: bool | None = None,
 ) -> dict:
     """Execute one deterministic autonomous watchdog pass across TTL, SLA, and agent heartbeats."""

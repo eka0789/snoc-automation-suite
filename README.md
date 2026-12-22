@@ -207,10 +207,10 @@ When `SNOC_SEED_DEMO_DATA=true` in development mode, the application seeds isola
 
 | Role | Site Scope | Email | Local Demo Password |
 |---|---|---|---|
-| **L1 Operator (Semarang)** | `SEMARANG` | `l1.operator@transcosmos.local` | `SnocDemo!2026` |
-| **L1 Operator (HQ Jakarta)** | `HQ_JAKARTA` | `hq.operator@transcosmos.local` | `SnocDemo!2026` |
-| **SNOC Supervisor** | `SEMARANG` | `supervisor@transcosmos.local` | `SnocDemo!2026` |
-| **IT Ops & Security Manager** | `ALL` | `manager@transcosmos.local` | `SnocDemo!2026` |
+| **L1 Operator (Semarang)** | `SEMARANG` | `l1.operator@snoc-flow.local` | `SnocDemo!2026` |
+| **L1 Operator (HQ Jakarta)** | `HQ_JAKARTA` | `hq.operator@snoc-flow.local` | `SnocDemo!2026` |
+| **SNOC Supervisor** | `SEMARANG` | `supervisor@snoc-flow.local` | `SnocDemo!2026` |
+| **IT Ops & Security Manager** | `ALL` | `manager@snoc-flow.local` | `SnocDemo!2026` |
 
 *(For production deployments, set `SNOC_APP_ENV=production`, `SNOC_SEED_DEMO_DATA=false`, configure cryptographic secrets, and bootstrap your initial administrator with `python -m backend.cli create-admin`.)*
 

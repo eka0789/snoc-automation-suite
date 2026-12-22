@@ -27,7 +27,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: snoc-flow
-          image: ghcr.io/transcosmos-id/snoc-flow:8.0.0
+          image: ghcr.io/snoc-flow/snoc-flow:8.0.0
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8000
@@ -107,7 +107,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: snoc-watchdog
-          image: ghcr.io/transcosmos-id/snoc-flow:8.0.0
+          image: ghcr.io/snoc-flow/snoc-flow:8.0.0
           command: ["python", "-m", "backend.worker"]
           envFrom:
             - secretRef:

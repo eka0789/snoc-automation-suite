@@ -225,7 +225,7 @@ def run_synthetic_probes(
     site_scope: str,
     requested_site: str | None = None,
     request_id: str = "synth-probe",
-    actor_email: str = "snoc-prober@transcosmos.local",
+    actor_email: str = "snoc-prober@snoc-flow.local",
     force_simulate_failure_id: int | None = None,
 ) -> dict:
     """Run synthetic health probes across enabled monitors and open SNOC alerts on failures."""

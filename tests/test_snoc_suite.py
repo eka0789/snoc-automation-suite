@@ -126,7 +126,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_03_negative_mass_assignment_and_rate_limit(self) -> None:
         with self.TestClient(self.app) as client:
-            self._login(client, "supervisor@transcosmos.local")
+            self._login(client, "supervisor@snoc-flow.local")
             tickets = client.get("/api/v1/tickets").json()
             tid = tickets[0]["id"]
             # Extra unknown field in ticket update must fail with 422
@@ -141,12 +141,12 @@ class SnocAutomationSuiteTests(unittest.TestCase):
             for _ in range(5):
                 r = client.post(
                     "/api/v1/auth/login",
-                    json={"email": "victim@transcosmos.local", "password": "WrongPassword123!"},
+                    json={"email": "victim@snoc-flow.local", "password": "WrongPassword123!"},
                 )
                 self.assertEqual(r.status_code, 401)
             blocked = client.post(
                 "/api/v1/auth/login",
-                json={"email": "victim@transcosmos.local", "password": "WrongPassword123!"},
+                json={"email": "victim@snoc-flow.local", "password": "WrongPassword123!"},
             )
             self.assertEqual(blocked.status_code, 429)
 
@@ -154,9 +154,9 @@ class SnocAutomationSuiteTests(unittest.TestCase):
         with self.TestClient(self.app) as client_spv, self.TestClient(self.app) as client_l1, self.TestClient(
             self.app
         ) as client_hq:
-            self._login(client_spv, "supervisor@transcosmos.local")
-            self._login(client_l1, "l1.operator@transcosmos.local")
-            self._login(client_hq, "hq.operator@transcosmos.local")
+            self._login(client_spv, "supervisor@snoc-flow.local")
+            self._login(client_l1, "l1.operator@snoc-flow.local")
+            self._login(client_hq, "hq.operator@snoc-flow.local")
 
             # Supervisor runs Case 3 to create a PENDING_APPROVAL guardrail in SEMARANG
             sim3 = client_spv.post("/api/v1/simulator/run/case3_guardrail_safety")
@@ -212,7 +212,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_05_case1_to_case4_automation_and_guardrail_lifecycle(self) -> None:
         with self.TestClient(self.app) as client:
-            self._login(client, "supervisor@transcosmos.local")
+            self._login(client, "supervisor@snoc-flow.local")
             reset_res = client.post("/api/v1/simulator/reset")
             self.assertEqual(reset_res.status_code, 200)
 
@@ -292,7 +292,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_06_refresh_token_rotation_and_reuse_detection(self) -> None:
         with self.TestClient(self.app) as client:
-            self._login(client, "manager@transcosmos.local")
+            self._login(client, "manager@snoc-flow.local")
             old_refresh = client.cookies.get("snoc_refresh_token")
             self.assertTrue(old_refresh)
 
@@ -309,8 +309,8 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_07_case5_watchdog_dlq_chatops_and_prometheus(self) -> None:
         with self.TestClient(self.app) as spv, self.TestClient(self.app) as l1:
-            self._login(spv, "supervisor@transcosmos.local")
-            self._login(l1, "l1.operator@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
+            self._login(l1, "l1.operator@snoc-flow.local")
 
             spv.post("/api/v1/simulator/reset")
             c5 = spv.post("/api/v1/simulator/run/case5_dlq_and_sla_watchdog")
@@ -346,9 +346,9 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_08_manager_allowlist_crud_and_four_eyes(self) -> None:
         with self.TestClient(self.app) as mgr, self.TestClient(self.app) as spv, self.TestClient(self.app) as l1:
-            self._login(mgr, "manager@transcosmos.local")
-            self._login(spv, "supervisor@transcosmos.local")
-            self._login(l1, "l1.operator@transcosmos.local")
+            self._login(mgr, "manager@snoc-flow.local")
+            self._login(spv, "supervisor@snoc-flow.local")
+            self._login(l1, "l1.operator@snoc-flow.local")
 
             new_entry = {"entry_type": "IP", "value": "10.50.0.10", "description": "SIP Trunk Gateway Protected"}
             self.assertEqual(l1.post("/api/v1/allowlist", json=new_entry).status_code, 403)
@@ -427,7 +427,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
         # 2. CSRF Origin verification rejects untrusted cross-origin state mutation
         with self.TestClient(self.app) as client:
-            self._login(client, "supervisor@transcosmos.local")
+            self._login(client, "supervisor@snoc-flow.local")
             csrf_blocked = client.post(
                 "/api/v1/simulator/run/case1_alert_storm",
                 headers={"Origin": "https://evil.attacker.example"},
@@ -470,7 +470,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_10_yaml_workflows_and_enrichment(self) -> None:
         with self.TestClient(self.app) as client:
-            self._login(client, "supervisor@transcosmos.local")
+            self._login(client, "supervisor@snoc-flow.local")
             client.post("/api/v1/simulator/reset")
 
             wf_res = client.get("/api/v1/workflows")
@@ -504,9 +504,9 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_11_maintenance_mute_window_and_rbac(self) -> None:
         with self.TestClient(self.app) as spv, self.TestClient(self.app) as l1, self.TestClient(self.app) as hq:
-            self._login(spv, "supervisor@transcosmos.local")
-            self._login(l1, "l1.operator@transcosmos.local")
-            self._login(hq, "hq.operator@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
+            self._login(l1, "l1.operator@snoc-flow.local")
+            self._login(hq, "hq.operator@snoc-flow.local")
 
             # L1 cannot create Maintenance Window -> 403
             l1_mw = l1.post(
@@ -556,8 +556,8 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_12_append_only_ledger_chain_and_recall(self) -> None:
         with self.TestClient(self.app) as spv, self.TestClient(self.app) as hq:
-            self._login(spv, "supervisor@transcosmos.local")
-            self._login(hq, "hq.operator@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
+            self._login(hq, "hq.operator@snoc-flow.local")
 
             smg_tickets = spv.get("/api/v1/tickets").json()
             target_ticket = smg_tickets[0]
@@ -599,7 +599,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
             self.assertTrue(cfg.json()["demo_mode"])
             self.assertEqual(cfg.json()["csrf_header"], "X-CSRF-Token")
 
-            self._login(client, "supervisor@transcosmos.local")
+            self._login(client, "supervisor@snoc-flow.local")
             saved_csrf = client.headers.pop("X-CSRF-Token", None)
             try:
                 no_csrf = client.post("/api/v1/simulator/run/case1_alert_storm")
@@ -791,14 +791,14 @@ class SnocAutomationSuiteTests(unittest.TestCase):
         from backend.security import compute_totp
 
         with self.TestClient(self.app) as mgr, self.TestClient(self.app) as l1:
-            self._login(mgr, "manager@transcosmos.local")
-            self._login(l1, "l1.operator@transcosmos.local")
+            self._login(mgr, "manager@snoc-flow.local")
+            self._login(l1, "l1.operator@snoc-flow.local")
 
             # L1 cannot create users -> 403
             denied = l1.post(
                 "/api/v1/auth/users",
                 json={
-                    "email": "unauth.create@transcosmos.local",
+                    "email": "unauth.create@snoc-flow.local",
                     "full_name": "Unauthorized",
                     "password": "StrongUser!2026",
                     "role": "L1_OPERATOR",
@@ -811,7 +811,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
             weak = mgr.post(
                 "/api/v1/auth/users",
                 json={
-                    "email": "op.baru@transcosmos.local",
+                    "email": "op.baru@snoc-flow.local",
                     "full_name": "Operator Baru",
                     "password": "weakpass12",
                     "role": "L1_OPERATOR",
@@ -824,7 +824,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
             created = mgr.post(
                 "/api/v1/auth/users",
                 json={
-                    "email": "op.baru@transcosmos.local",
+                    "email": "op.baru@snoc-flow.local",
                     "full_name": "Operator Baru",
                     "password": "StrongUser!2026",
                     "role": "L1_OPERATOR",
@@ -835,7 +835,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
             new_uid = created.json()["id"]
 
         with self.TestClient(self.app) as uclient:
-            self._login(uclient, "op.baru@transcosmos.local", password="StrongUser!2026")
+            self._login(uclient, "op.baru@snoc-flow.local", password="StrongUser!2026")
             cp = uclient.post(
                 "/api/v1/auth/change-password",
                 json={"current_password": "StrongUser!2026", "new_password": "EvenStronger#2026"},
@@ -855,14 +855,14 @@ class SnocAutomationSuiteTests(unittest.TestCase):
         with self.TestClient(self.app) as mfa_client:
             missing_totp = mfa_client.post(
                 "/api/v1/auth/login",
-                json={"email": "op.baru@transcosmos.local", "password": "EvenStronger#2026"},
+                json={"email": "op.baru@snoc-flow.local", "password": "EvenStronger#2026"},
             )
             self.assertEqual(missing_totp.status_code, 401)
             self.assertIn("MFA", missing_totp.json()["error"])
 
             ok_login = self._login(
                 mfa_client,
-                "op.baru@transcosmos.local",
+                "op.baru@snoc-flow.local",
                 password="EvenStronger#2026",
                 totp_code=compute_totp(secret),
             )
@@ -870,7 +870,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
         # Manager deactivates created user -> login rejected
         with self.TestClient(self.app) as mgr2:
-            self._login(mgr2, "manager@transcosmos.local")
+            self._login(mgr2, "manager@snoc-flow.local")
             deact = mgr2.patch(f"/api/v1/auth/users/{new_uid}", json={"is_active": False})
             self.assertEqual(deact.status_code, 200)
             self.assertFalse(deact.json()["is_active"])
@@ -979,7 +979,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
             [
                 "create-admin",
                 "--email",
-                "cli.admin@transcosmos.local",
+                "cli.admin@snoc-flow.local",
                 "--name",
                 "CLI Bootstrap Admin",
                 "--password",
@@ -1104,7 +1104,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_20_synthetic_monitors_ssrf_and_probe_alerting(self) -> None:
         with self.TestClient(self.app) as spv:
-            self._login(spv, "supervisor@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
 
             # SSRF check: unlisted private IP & metadata must be rejected 400
             ssrf_meta = spv.post(
@@ -1162,8 +1162,8 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_21_vulnerability_lifecycle_manager_risk_accept_and_sla_watchdog(self) -> None:
         with self.TestClient(self.app) as spv, self.TestClient(self.app) as mgr:
-            self._login(spv, "supervisor@transcosmos.local")
-            self._login(mgr, "manager@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
+            self._login(mgr, "manager@snoc-flow.local")
 
             # Supervisor ingests HIGH CVE + deduplicates identical CVE
             v1 = spv.post(
@@ -1195,7 +1195,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
                 json={"status": "RISK_ACCEPTED", "remediation_note": "WAF virtual patch aktif sampai weekend"},
             )
             self.assertEqual(ok_ra.status_code, 200)
-            self.assertEqual(ok_ra.json()["risk_approved_by"], "manager@transcosmos.local")
+            self.assertEqual(ok_ra.json()["risk_approved_by"], "manager@snoc-flow.local")
 
             # Manager closes CVE
             closed = mgr.patch(
@@ -1207,8 +1207,8 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_22_mtta_mttr_ola_capa_roster_and_case7_simulator(self) -> None:
         with self.TestClient(self.app) as spv, self.TestClient(self.app) as mgr:
-            self._login(spv, "supervisor@transcosmos.local")
-            self._login(mgr, "manager@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
+            self._login(mgr, "manager@snoc-flow.local")
             c7 = spv.post("/api/v1/simulator/run/case7_v4_fullstack_vm_devsecops")
             self.assertEqual(c7.status_code, 200, c7.text)
             self.assertGreaterEqual(c7.json()["metrics"]["vuln_sla_escalated"], 1)
@@ -1266,7 +1266,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_23_audit_integrity_chain_and_append_only_trigger(self) -> None:
         with self.TestClient(self.app) as spv:
-            self._login(spv, "supervisor@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
             verify = spv.get("/api/v1/ops/audit-integrity")
             self.assertEqual(verify.status_code, 200)
             self.assertTrue(verify.json()["valid"], verify.json())
@@ -1289,7 +1289,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
         # Within one live app session, run multi-audit workflows and confirm zero broken chain
         with self.TestClient(self.app) as spv:
-            self._login(spv, "supervisor@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
             c5 = spv.post("/api/v1/simulator/run/case5_dlq_and_sla_watchdog")
             self.assertEqual(c5.status_code, 200)
             c7 = spv.post("/api/v1/simulator/run/case7_v4_fullstack_vm_devsecops")
@@ -1314,8 +1314,8 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_25_change_management_and_change_aware_correlation(self) -> None:
         with self.TestClient(self.app) as spv, self.TestClient(self.app) as mgr:
-            self._login(spv, "supervisor@transcosmos.local")
-            self._login(mgr, "manager@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
+            self._login(mgr, "manager@snoc-flow.local")
 
             # Supervisor cannot immediately deploy a HIGH risk change -> 403
             denied = spv.post(
@@ -1397,7 +1397,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_26_shadow_it_detection_cmdb_sync_and_onboard(self) -> None:
         with self.TestClient(self.app) as spv:
-            self._login(spv, "supervisor@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
             unknown_host = f"rogue-vm-{int(time.time())}"
             body = json.dumps(
                 {
@@ -1449,8 +1449,8 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_27_post_incident_report_pir_and_site_idor(self) -> None:
         with self.TestClient(self.app) as spv, self.TestClient(self.app) as hq:
-            self._login(spv, "supervisor@transcosmos.local")
-            self._login(hq, "hq.operator@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
+            self._login(hq, "hq.operator@snoc-flow.local")
 
             smg_tickets = spv.get("/api/v1/tickets").json()
             tid = smg_tickets[0]["id"]
@@ -1478,8 +1478,8 @@ class SnocAutomationSuiteTests(unittest.TestCase):
             self.get_settings.cache_clear()
 
             with self.TestClient(self.app) as mgr, self.TestClient(self.app) as l1:
-                self._login(mgr, "manager@transcosmos.local")
-                self._login(l1, "l1.operator@transcosmos.local")
+                self._login(mgr, "manager@snoc-flow.local")
+                self._login(l1, "l1.operator@snoc-flow.local")
 
                 # L1 cannot create API key or export WORM archive -> 403
                 self.assertEqual(
@@ -1544,7 +1544,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
         with self.TestClient(self.app) as anon, self.TestClient(self.app) as spv:
             self.assertEqual(anon.get("/api/v1/events/stream?once=true").status_code, 401)
 
-            self._login(spv, "supervisor@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
             sse = spv.get("/api/v1/events/stream?once=true")
             self.assertEqual(sse.status_code, 200)
             self.assertIn("text/event-stream", sse.headers.get("content-type", ""))
@@ -1584,9 +1584,9 @@ class SnocAutomationSuiteTests(unittest.TestCase):
         plain_secret = "cf-super-secret-token-v6"
         with self.TestClient(self.app) as anon, self.TestClient(self.app) as l1, self.TestClient(self.app) as spv, self.TestClient(self.app) as mgr:
             self.assertEqual(anon.get("/api/v1/connectors").status_code, 401)
-            self._login(l1, "l1.operator@transcosmos.local")
-            self._login(spv, "supervisor@transcosmos.local")
-            self._login(mgr, "manager@transcosmos.local")
+            self._login(l1, "l1.operator@snoc-flow.local")
+            self._login(spv, "supervisor@snoc-flow.local")
+            self._login(mgr, "manager@snoc-flow.local")
 
             # L1 cannot register or test connectors
             self.assertEqual(
@@ -1734,7 +1734,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
                         "site_code": "SEMARANG",
                         "alert_type": "dos_attack_l7",
                         "severity": "critical",
-                        "data": {"zone_name": "portal-cx.transcosmos.co.id", "client_ip": "198.51.100.88"},
+                        "data": {"zone_name": "portal-cx.example.com", "client_ip": "198.51.100.88"},
                     },
                 ),
                 (
@@ -1766,8 +1766,8 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_32_dynamic_custom_connector_jsonpath_cloud_cmdb_and_itsm_sync(self) -> None:
         with self.TestClient(self.app) as anon, self.TestClient(self.app) as spv, self.TestClient(self.app) as mgr:
-            self._login(spv, "supervisor@transcosmos.local")
-            self._login(mgr, "manager@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
+            self._login(mgr, "manager@snoc-flow.local")
             self.assertEqual(spv.post("/api/v1/simulator/reset").status_code, 200)
 
             # Create dynamic JSONPath connector for any arbitrary webhook tool (e.g., Uptime Kuma / New Relic)
@@ -1858,7 +1858,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_33_multivendor_guardrail_and_dns_icmp_monitors(self) -> None:
         with self.TestClient(self.app) as spv:
-            self._login(spv, "supervisor@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
             tickets = spv.get("/api/v1/tickets").json()
             self.assertTrue(tickets)
             tid = tickets[0]["id"]
@@ -1897,7 +1897,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
                 ).status_code,
                 400,
             )
-            for mtype, ep in (("DNS", "api.transcosmos.co.id"), ("ICMP_PING", "10.10.1.1")):
+            for mtype, ep in (("DNS", "api.example.com"), ("ICMP_PING", "10.10.1.1")):
                 m = spv.post(
                     "/api/v1/monitors",
                     json={
@@ -1933,7 +1933,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
         self.assertEqual(collector_main(["--dry-run", "--once", "--site", "SEMARANG"]), 0)
 
         with self.TestClient(self.app) as spv:
-            self._login(spv, "supervisor@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
             c9 = spv.post("/api/v1/simulator/run/case9_v6_universal_connectors_cloud_network")
             self.assertEqual(c9.status_code, 200, c9.text)
             metrics = c9.json()["metrics"]
@@ -1986,8 +1986,8 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_36_v7_analytics_overview_and_cmdb_topology_isolation(self) -> None:
         with self.TestClient(self.app) as spv, self.TestClient(self.app) as mgr:
-            self._login(spv, "supervisor@transcosmos.local")
-            self._login(mgr, "manager@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
+            self._login(mgr, "manager@snoc-flow.local")
 
             an_spv = spv.get("/api/v1/analytics/overview")
             self.assertEqual(an_spv.status_code, 200, an_spv.text)
@@ -2017,9 +2017,9 @@ class SnocAutomationSuiteTests(unittest.TestCase):
         original_yaml = wf_path.read_text(encoding="utf-8")
         try:
             with self.TestClient(self.app) as l1, self.TestClient(self.app) as spv, self.TestClient(self.app) as mgr:
-                self._login(l1, "l1.operator@transcosmos.local")
-                self._login(spv, "supervisor@transcosmos.local")
-                self._login(mgr, "manager@transcosmos.local")
+                self._login(l1, "l1.operator@snoc-flow.local")
+                self._login(spv, "supervisor@snoc-flow.local")
+                self._login(mgr, "manager@snoc-flow.local")
 
                 # L1 & Supervisor cannot edit live YAML playbooks -> 403
                 self.assertEqual(l1.put("/api/v1/workflows", json={"raw_yaml": original_yaml}).status_code, 403)
@@ -2068,8 +2068,8 @@ class SnocAutomationSuiteTests(unittest.TestCase):
         from backend.models import Ticket
 
         with self.TestClient(self.app) as l1, self.TestClient(self.app) as mgr:
-            self._login(l1, "l1.operator@transcosmos.local")
-            self._login(mgr, "manager@transcosmos.local")
+            self._login(l1, "l1.operator@snoc-flow.local")
+            self._login(mgr, "manager@snoc-flow.local")
 
             # L1 cannot create policy -> 403
             self.assertEqual(
@@ -2140,8 +2140,8 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_39_v7_advisory_copilot_and_cross_site_idor(self) -> None:
         with self.TestClient(self.app) as spv, self.TestClient(self.app) as hq:
-            self._login(spv, "supervisor@transcosmos.local")
-            self._login(hq, "hq.operator@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
+            self._login(hq, "hq.operator@snoc-flow.local")
 
             # Seed correlated ticket in SEMARANG
             spv.post("/api/v1/simulator/run/case2_snoc_correlation")
@@ -2165,15 +2165,15 @@ class SnocAutomationSuiteTests(unittest.TestCase):
         import jwt as pyjwt
 
         with self.TestClient(self.app) as spv, self.TestClient(self.app) as mgr, self.TestClient(self.app) as anon:
-            self._login(spv, "supervisor@transcosmos.local")
-            self._login(mgr, "manager@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
+            self._login(mgr, "manager@snoc-flow.local")
 
             self.assertEqual(spv.get("/api/v1/auth/sessions").status_code, 403)
             sessions = mgr.get("/api/v1/auth/sessions")
             self.assertEqual(sessions.status_code, 200, sessions.text)
-            self.assertTrue(any(s["email"] == "supervisor@transcosmos.local" for s in sessions.json()))
+            self.assertTrue(any(s["email"] == "supervisor@snoc-flow.local" for s in sessions.json()))
 
-            spv_id = next(s["user_id"] for s in sessions.json() if s["email"] == "supervisor@transcosmos.local")
+            spv_id = next(s["user_id"] for s in sessions.json() if s["email"] == "supervisor@snoc-flow.local")
             rev = mgr.post(f"/api/v1/auth/users/{spv_id}/revoke-sessions")
             self.assertEqual(rev.status_code, 200, rev.text)
 
@@ -2187,17 +2187,17 @@ class SnocAutomationSuiteTests(unittest.TestCase):
             prev = (os.environ.get("SNOC_OIDC_ENABLED"), os.environ.get("SNOC_OIDC_ISSUER_URL"), os.environ.get("SNOC_OIDC_CLIENT_ID"))
             try:
                 os.environ["SNOC_OIDC_ENABLED"] = "true"
-                os.environ["SNOC_OIDC_ISSUER_URL"] = "https://sso.transcosmos.local"
+                os.environ["SNOC_OIDC_ISSUER_URL"] = "https://sso.snoc-flow.local"
                 os.environ["SNOC_OIDC_CLIENT_ID"] = "snoc-flow-client"
                 self.get_settings.cache_clear()
 
                 tok = pyjwt.encode(
                     {
-                        "email": "sso.analyst@transcosmos.local",
+                        "email": "sso.analyst@snoc-flow.local",
                         "name": "SSO Analyst",
                         "groups": ["SNOC-Supervisors"],
                         "site_code": "SEMARANG",
-                        "iss": "https://sso.transcosmos.local",
+                        "iss": "https://sso.snoc-flow.local",
                         "aud": "snoc-flow-client",
                         "exp": int(datetime.now(timezone.utc).timestamp()) + 300,
                     },
@@ -2236,7 +2236,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_42_v71_monitor_tcp_ssl_ssrf_and_cmdb_allowlist(self) -> None:
         with self.TestClient(self.app) as spv:
-            self._login(spv, "supervisor@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
 
             # Unlisted private/link-local hosts rejected for TCP & SSL probes (SSRF protection)
             bad_tcp = spv.post(
@@ -2289,8 +2289,8 @@ class SnocAutomationSuiteTests(unittest.TestCase):
             for ep in ("/api/v1/export/tickets.csv", "/api/v1/export/assets.csv", "/api/v1/export/vulnerabilities.csv"):
                 self.assertEqual(anon.get(ep).status_code, 401)
 
-            self._login(spv, "supervisor@transcosmos.local")
-            self._login(hq, "hq.operator@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
+            self._login(hq, "hq.operator@snoc-flow.local")
 
             formula_title = "=cmd|' /C calc'!A0"
             payload = {
@@ -2446,7 +2446,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
             hs_tok = pyjwt.encode(
                 {
-                    "email": "prod.sso@transcosmos.local",
+                    "email": "prod.sso@snoc-flow.local",
                     "name": "Prod SSO",
                     "groups": ["SNOC-Supervisors"],
                     "site_code": "SEMARANG",
@@ -2468,7 +2468,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
                 priv_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
                 rs_tok = pyjwt.encode(
                     {
-                        "email": "prod.sso@transcosmos.local",
+                        "email": "prod.sso@snoc-flow.local",
                         "name": "Prod SSO RS256",
                         "groups": ["SNOC-Supervisors"],
                         "site_code": "SEMARANG",
@@ -2635,7 +2635,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
         # Verify real DLQ replay re-dispatches SMTP and returns 502 on failure -> 200 REPLAYED on recovery
         with self.TestClient(self.app) as spv:
-            self._login(spv, "supervisor@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
             env_keys = ("SNOC_EXECUTION_MODE", "SNOC_SMTP_HOST", "SNOC_SMTP_TO_EMAILS", "SNOC_ALLOWED_CONNECTOR_HOSTS")
             prev = {k: os.environ.get(k) for k in env_keys}
             try:
@@ -2737,7 +2737,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
             self.assertIn(expected, wfs)
 
         with self.TestClient(self.app) as spv:
-            self._login(spv, "supervisor@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
             health = spv.get("/api/v1/health").json()
             self.assertEqual(health["version"], "8.0.0")
 
@@ -2748,7 +2748,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
                     "source_type": "SOC",
                     "source_tool": "Wazuh",
                     "site_code": "SEMARANG",
-                    "host": "portal-cx.transcosmos.co.id",
+                    "host": "portal-cx.example.com",
                     "src_ip": "185.220.101.44",
                     "rule_id": rule_id,
                     "rule_level": 11,
@@ -2767,8 +2767,8 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_51_v8_triage_disposition_false_positive_and_rule_tuning(self) -> None:
         with self.TestClient(self.app) as spv, self.TestClient(self.app) as hq:
-            self._login(spv, "supervisor@transcosmos.local")
-            self._login(hq, "hq.operator@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
+            self._login(hq, "hq.operator@snoc-flow.local")
 
             tickets = spv.get("/api/v1/tickets", params={"site": "SEMARANG"}).json()
             self.assertGreaterEqual(len(tickets), 1)
@@ -2810,7 +2810,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_52_v8_public_asset_defacement_drift_ssrf_and_accept_baseline(self) -> None:
         with self.TestClient(self.app) as spv:
-            self._login(spv, "supervisor@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
 
             # SSRF metadata URL rejected
             bad_pub = spv.post(
@@ -2838,8 +2838,8 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_53_v8_threat_hunting_raw_alerts_and_purple_team_detection_test(self) -> None:
         with self.TestClient(self.app) as spv, self.TestClient(self.app) as l1:
-            self._login(spv, "supervisor@transcosmos.local")
-            self._login(l1, "l1.operator@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
+            self._login(l1, "l1.operator@snoc-flow.local")
 
             # Raw IOC search finds phishing alerts by MITRE technique T1566
             hunt = spv.get("/api/v1/soc/hunt/alerts", params={"mitre": "T1566"})
@@ -2858,7 +2858,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
     def test_54_v8_monthly_soc_report_json_and_markdown_download(self) -> None:
         with self.TestClient(self.app) as anon, self.TestClient(self.app) as mgr:
             self.assertEqual(anon.get("/api/v1/soc/reports/monthly").status_code, 401)
-            self._login(mgr, "manager@transcosmos.local")
+            self._login(mgr, "manager@snoc-flow.local")
 
             rep = mgr.get("/api/v1/soc/reports/monthly")
             self.assertEqual(rep.status_code, 200, rep.text)
@@ -2872,8 +2872,8 @@ class SnocAutomationSuiteTests(unittest.TestCase):
 
     def test_55_v8_call_tree_service_requests_maintenance_notify_and_case10(self) -> None:
         with self.TestClient(self.app) as spv, self.TestClient(self.app) as l1:
-            self._login(spv, "supervisor@transcosmos.local")
-            self._login(l1, "l1.operator@transcosmos.local")
+            self._login(spv, "supervisor@snoc-flow.local")
+            self._login(l1, "l1.operator@snoc-flow.local")
 
             # Call-tree create & delete
             ct = spv.post(
@@ -2884,7 +2884,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
                     "full_name": "Test On-Call Lead",
                     "role_title": "L3 Incident Commander",
                     "phone": "+62-811-9999-001",
-                    "email": "ic@transcosmos.local",
+                    "email": "ic@snoc-flow.local",
                     "notify_method": "PHONE_AND_EMAIL",
                 },
             )
@@ -2910,7 +2910,7 @@ class SnocAutomationSuiteTests(unittest.TestCase):
             )
             done_sr = spv.patch(
                 f"/api/v1/soc/service-requests/{sr.json()['id']}",
-                json={"status": "COMPLETED", "assigned_to": "supervisor@transcosmos.local"},
+                json={"status": "COMPLETED", "assigned_to": "supervisor@snoc-flow.local"},
             )
             self.assertEqual(done_sr.status_code, 200, done_sr.text)
             self.assertEqual(done_sr.json()["status"], "COMPLETED")

@@ -110,7 +110,7 @@ services:
       SNOC_SMTP_USE_TLS: ${SNOC_SMTP_USE_TLS:-true}
       SNOC_SMTP_USERNAME: ${SNOC_SMTP_USERNAME:-}
       SNOC_SMTP_PASSWORD: ${SNOC_SMTP_PASSWORD:-}
-      SNOC_SMTP_FROM_EMAIL: ${SNOC_SMTP_FROM_EMAIL:-snoc-alerts@transcosmos.local}
+      SNOC_SMTP_FROM_EMAIL: ${SNOC_SMTP_FROM_EMAIL:-snoc-alerts@snoc-flow.local}
       SNOC_SMTP_TO_EMAILS: ${SNOC_SMTP_TO_EMAILS:-}
 
   snoc-watchdog:
@@ -167,7 +167,7 @@ services:
       SNOC_SMTP_USE_TLS: ${SNOC_SMTP_USE_TLS:-true}
       SNOC_SMTP_USERNAME: ${SNOC_SMTP_USERNAME:-}
       SNOC_SMTP_PASSWORD: ${SNOC_SMTP_PASSWORD:-}
-      SNOC_SMTP_FROM_EMAIL: ${SNOC_SMTP_FROM_EMAIL:-snoc-alerts@transcosmos.local}
+      SNOC_SMTP_FROM_EMAIL: ${SNOC_SMTP_FROM_EMAIL:-snoc-alerts@snoc-flow.local}
       SNOC_SMTP_TO_EMAILS: ${SNOC_SMTP_TO_EMAILS:-}
 
   nginx:

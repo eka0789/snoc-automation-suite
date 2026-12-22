@@ -85,7 +85,7 @@ async def universal_webhook_ingest(provider: str, request: Request, db: Session 
             rec, was_dup = ingest_vulnerability(
                 db,
                 v,
-                actor_email="trivy-ci-scanner@transcosmos.local",
+                actor_email="trivy-ci-scanner@snoc-flow.local",
                 actor_role="SYSTEM_SCANNER",
                 request_id=request_id,
             )
@@ -122,7 +122,7 @@ async def universal_webhook_ingest(provider: str, request: Request, db: Session 
         )
 
     alerts = norm_fn(parsed)
-    results = [ingest_alert(db, alert, request_id=request_id, actor_email=f"webhook-{prov}@transcosmos.local") for alert in alerts]
+    results = [ingest_alert(db, alert, request_id=request_id, actor_email=f"webhook-{prov}@snoc-flow.local") for alert in alerts]
     return {
         "provider": prov,
         "kind": "snoc_alerts",

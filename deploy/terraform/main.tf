@@ -20,7 +20,7 @@ resource "aws_kms_key" "snoc_kms" {
 }
 
 resource "aws_s3_bucket" "snoc_audit_archive" {
-  bucket = "tcid-snoc-audit-archive-${var.environment}"
+  bucket = "snoc-flow-audit-archive-${var.environment}"
 }
 
 resource "aws_s3_bucket_public_access_block" "snoc_audit_block" {

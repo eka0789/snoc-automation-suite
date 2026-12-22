@@ -35,7 +35,7 @@ def run_cli_demo() -> int:
             with TestClient(app) as client:
                 login_res = client.post(
                     "/api/v1/auth/login",
-                    json={"email": "supervisor@transcosmos.local", "password": "SnocDemo!2026"},
+                    json={"email": "supervisor@snoc-flow.local", "password": "SnocDemo!2026"},
                 )
                 assert login_res.status_code == 200, login_res.text
                 csrf_token = login_res.cookies.get("snoc_csrf_token", "")
@@ -43,7 +43,7 @@ def run_cli_demo() -> int:
                     client.headers["X-CSRF-Token"] = csrf_token
 
                 print("=" * 72)
-                print("SNOC-FLOW CLI AUTOMATION PROOF (PT TRANSCOSMOS INDONESIA CASE SUITE)")
+                print("SNOC-FLOW CLI AUTOMATION PROOF (SNOC-FLOW ENTERPRISE CASE SUITE)")
                 print("=" * 72)
 
                 for case_id in [

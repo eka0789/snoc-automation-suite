@@ -1,4 +1,4 @@
-# Blueprint Otomatisasi NOC, SOC & SNOC — Studi Kasus PT Transcosmos Indonesia (Semarang Site)
+# Blueprint Otomatisasi NOC, SOC & SNOC — Studi Kasus SNOC-Flow Enterprise (Semarang Site)
 
 **Disusun untuk Presentasi & Interview User (IT Manager & General Manager)**
 **Kandidat:** Eka Prasetyo (S1 Teknik Informatika — Latar Belakang Software Engineering & Reliability Automation)
@@ -7,7 +7,7 @@
 
 ## 1. Mengapa Otomatisasi NOC + SOC → SNOC Krusial di Lingkungan BPO 24/7?
 
-Di bisnis *Customer Experience* (CX) dan BPO multi-klien seperti PT Transcosmos Indonesia (Semarang Site & HQ Jakarta), infrastruktur TI adalah mesin produksi. Ketika proses deteksi, pembuatan tiket, korelasi ancaman, pemeriksaan kesehatan agen, hingga serah terima *shift* masih dijalankan secara manual dalam *silo* terpisah (NOC sendiri, SOC sendiri), muncul empat kerugian nyata:
+Di bisnis *Customer Experience* (CX) dan BPO multi-klien seperti SNOC-Flow Enterprise (Semarang Site & HQ Jakarta), infrastruktur TI adalah mesin produksi. Ketika proses deteksi, pembuatan tiket, korelasi ancaman, pemeriksaan kesehatan agen, hingga serah terima *shift* masih dijalankan secara manual dalam *silo* terpisah (NOC sendiri, SOC sendiri), muncul empat kerugian nyata:
 
 1. **Alert Fatigue & Tiket Ganda:** Satu serangan *brute-force* atau lonjakan latensi memicu puluhan pesan yang disalin manual oleh L1 ke GLPI. Alert insiden kritikal berisiko tenggelam.
 2. **Silo Titik Buta NOC vs SOC:** NOC melihat CPU 98% dan langsung me-restart server, padahal akar masalahnya adalah *brute-force* yang sukses disusul *webshell*—restart menghapus bukti forensik di RAM.

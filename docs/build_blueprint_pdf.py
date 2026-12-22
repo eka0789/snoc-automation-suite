@@ -15,7 +15,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
 DOCS_DIR = Path(__file__).resolve().parent
-OUT_PDF = DOCS_DIR / "Blueprint_Otomatisasi_NOC_SOC_SNOC_CaseStudy_TCID.pdf"
+OUT_PDF = DOCS_DIR / "Blueprint_Otomatisasi_NOC_SOC_SNOC_CaseStudy_Enterprise.pdf"
 CHROME_EXE = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 
 SVG_ARCHITECTURE = """
@@ -105,7 +105,7 @@ HTML_TEMPLATE = f"""<!DOCTYPE html>
 <html lang="id">
 <head>
 <meta charset="UTF-8">
-<title>Blueprint Otomatisasi NOC, SOC &amp; SNOC — PT Transcosmos Indonesia</title>
+<title>Blueprint Otomatisasi NOC, SOC &amp; SNOC — SNOC-Flow Enterprise</title>
 <style>
   @page {{
     size: A4;
@@ -200,7 +200,7 @@ HTML_TEMPLATE = f"""<!DOCTYPE html>
 </head>
 <body>
   <div class="hero">
-    <div class="eyebrow">Blueprint &amp; Studi Kasus Otomatisasi SNOC &bull; PT Transcosmos Indonesia</div>
+    <div class="eyebrow">Blueprint &amp; Studi Kasus Otomatisasi SNOC &bull; SNOC-Flow Enterprise</div>
     <h1>Otomatisasi Terpadu NOC, SOC &amp; SNOC Berbasis Guardrail</h1>
     <p>Kandidat: Eka Prasetyo (S1 Teknik Informatika) &bull; Fokus: Menurunkan Alert Fatigue, Korelasi Lintas Domain, Anti-Outage, dan Kesiapan Audit ISO 27001</p>
   </div>
@@ -338,7 +338,7 @@ def _overlay_headers_and_bookmarks(raw_pdf: Path, out_pdf: Path) -> int:
         c = canvas.Canvas(packet, pagesize=A4)
         c.setFont("Helvetica", 7.5)
         c.setFillColorRGB(0.38, 0.45, 0.54)
-        c.drawString(40, h - 26, "Blueprint Otomatisasi NOC, SOC & SNOC — PT Transcosmos Indonesia")
+        c.drawString(40, h - 26, "Blueprint Otomatisasi NOC, SOC & SNOC — SNOC-Flow Enterprise")
         c.drawRightString(w - 40, h - 26, "Studi Kasus Eka Prasetyo")
         c.drawString(40, 22, "Dokumen Arsitektur & Demo Wawancara User (Manager / GM)")
         c.drawRightString(w - 40, 22, f"Halaman {idx} dari {total}")

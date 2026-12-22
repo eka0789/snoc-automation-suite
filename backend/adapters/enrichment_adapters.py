@@ -35,7 +35,7 @@ KNOWN_THREAT_INTEL: dict[str, dict[str, Any]] = {
         "ip": "103.10.20.1",
         "abuse_score": 0,
         "verdict": "SAFE_CORPORATE_NAT",
-        "asn": "AS138000 CBN / Transcosmos Semarang",
+        "asn": "AS65001 Enterprise ISP / Branch Semarang",
         "country": "ID",
         "reports_30d": 0,
     },

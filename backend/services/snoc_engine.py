@@ -80,7 +80,7 @@ def ingest_alert(
     db: Session,
     payload: WebhookAlertIn,
     request_id: str,
-    actor_email: str = "snoc-webhook@transcosmos.local",
+    actor_email: str = "snoc-webhook@snoc-flow.local",
 ) -> dict:
     """Ingest NOC/SOC alert atomically: deduplicate, enrich with CMDB/runbook, and cross-correlate."""
     settings = get_settings()

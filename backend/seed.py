@@ -1,4 +1,4 @@
-"""Deterministic initial seeding for PT Transcosmos Indonesia Semarang & HQ Jakarta demo environment."""
+"""Deterministic initial seeding for SNOC-Flow Enterprise Semarang & HQ Jakarta demo environment."""
 
 import hashlib
 import json
@@ -43,28 +43,28 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
         db.add_all(
             [
                 User(
-                    email="supervisor@transcosmos.local",
+                    email="supervisor@snoc-flow.local",
                     full_name="Eka Prasetyo (Supervisor Semarang)",
                     password_hash=pw_hash,
                     role="SUPERVISOR",
                     site_code="SEMARANG",
                 ),
                 User(
-                    email="l1.operator@transcosmos.local",
+                    email="l1.operator@snoc-flow.local",
                     full_name="Raka Pratama (L1 Operator Semarang)",
                     password_hash=pw_hash,
                     role="L1_OPERATOR",
                     site_code="SEMARANG",
                 ),
                 User(
-                    email="manager@transcosmos.local",
+                    email="manager@snoc-flow.local",
                     full_name="Andi Wijaya (IT Ops & Security Manager)",
                     password_hash=pw_hash,
                     role="MANAGER",
                     site_code="ALL",
                 ),
                 User(
-                    email="hq.operator@transcosmos.local",
+                    email="hq.operator@snoc-flow.local",
                     full_name="Bima Nugroho (L1 Operator HQ Jakarta)",
                     password_hash=pw_hash,
                     role="L1_OPERATOR",
@@ -200,7 +200,7 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
             mitre_tactic="Impact",
             mitre_technique_id="T1498",
             triage_disposition="TRUE_POSITIVE",
-            acknowledged_by="l1.operator@transcosmos.local",
+            acknowledged_by="l1.operator@snoc-flow.local",
             acknowledged_at=now - timedelta(hours=3),
             resolved_at=now - timedelta(hours=2),
         )
@@ -277,13 +277,13 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                 site_code="SEMARANG",
                 shift_from="PAGI",
                 shift_to="SIANG",
-                created_by="l1.operator@transcosmos.local",
+                created_by="l1.operator@snoc-flow.local",
                 active_incidents_summary="Tidak ada P1/P2 terbuka; INC-2026-0001 sudah RESOLVED.",
                 sla_risk_summary="Seluruh target SLA Semarang 100% aman.",
                 scheduled_changes="Tidak ada change di jam sibuk operasional agen.",
                 watchlist_hosts="gw-smg-clientA, app-cx-smg-01",
                 status="CONFIRMED",
-                confirmed_by="supervisor@transcosmos.local",
+                confirmed_by="supervisor@snoc-flow.local",
                 confirmed_at=now - timedelta(hours=1),
             )
         )
@@ -292,7 +292,7 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
             db.add(
                 AuditLog(
                     request_id="seed-init",
-                    actor_email="system@transcosmos.local",
+                    actor_email="system@snoc-flow.local",
                     actor_role="SYSTEM_ENGINE",
                     site_code="ALL",
                     action="BASELINE_SEEDED",
@@ -305,7 +305,7 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                         "|".join([
                             "GENESIS",
                             "seed-init",
-                            "system@transcosmos.local",
+                            "system@snoc-flow.local",
                             "SYSTEM_ENGINE",
                             "ALL",
                             "BASELINE_SEEDED",
@@ -332,7 +332,7 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                     root_cause_5whys=rca_text,
                     resolution_action=res_text,
                     preventive_capa="Pastikan PermitRootLogin=no & PasswordAuthentication=no via Ansible + rate limit SSH.",
-                    recorded_by="supervisor@transcosmos.local",
+                    recorded_by="supervisor@snoc-flow.local",
                     prev_hash="GENESIS",
                     entry_hash=compute_ledger_entry_hash(
                         prev_hash="GENESIS",
@@ -342,7 +342,7 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                         host="app-cx-smg-01",
                         root_cause_5whys=rca_text,
                         resolution_action=res_text,
-                        recorded_by="supervisor@transcosmos.local",
+                        recorded_by="supervisor@snoc-flow.local",
                     ),
                 )
             )
@@ -361,7 +361,7 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                         last_status="HEALTHY",
                         last_latency_ms=28,
                         last_checked_at=now,
-                        created_by="system@transcosmos.local",
+                        created_by="system@snoc-flow.local",
                     ),
                     SyntheticMonitor(
                         name="PostgreSQL Core Cluster TCP",
@@ -374,7 +374,7 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                         last_status="HEALTHY",
                         last_latency_ms=8,
                         last_checked_at=now,
-                        created_by="system@transcosmos.local",
+                        created_by="system@snoc-flow.local",
                     ),
                     SyntheticMonitor(
                         name="SSL Gateway VPN Perimeter Cert",
@@ -387,7 +387,7 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                         last_latency_ms=14,
                         ssl_days_remaining=62,
                         last_checked_at=now,
-                        created_by="system@transcosmos.local",
+                        created_by="system@snoc-flow.local",
                     ),
                     SyntheticMonitor(
                         name="HQ Core Platform API Health",
@@ -400,7 +400,7 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                         last_status="HEALTHY",
                         last_latency_ms=21,
                         last_checked_at=now,
-                        created_by="system@transcosmos.local",
+                        created_by="system@snoc-flow.local",
                     ),
                 ]
             )
@@ -461,19 +461,19 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                         site_code="SEMARANG",
                         title="Audit & pastikan PermitRootLogin=no via Ansible pada seluruh server CX",
                         owner_team="Security & Infra Ops",
-                        pic_email="supervisor@transcosmos.local",
+                        pic_email="supervisor@snoc-flow.local",
                         due_date=now + timedelta(days=10),
                         status="IN_PROGRESS",
-                        created_by="manager@transcosmos.local",
+                        created_by="manager@snoc-flow.local",
                     ),
                     CapaAction(
                         site_code="HQ_JAKARTA",
                         title="Rotasi sertifikat SSL-VPN & aktifkan MFA TOTP seluruh administrator",
                         owner_team="HQ Network & Security",
-                        pic_email="hq.operator@transcosmos.local",
+                        pic_email="hq.operator@snoc-flow.local",
                         due_date=now + timedelta(days=14),
                         status="OPEN",
-                        created_by="manager@transcosmos.local",
+                        created_by="manager@snoc-flow.local",
                     ),
                 ]
             )
@@ -522,8 +522,8 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                         rollback_plan="Rollback policy-map via Ansible tag --revert-qos",
                         risk_level="LOW",
                         status="DEPLOYED",
-                        requested_by="supervisor@transcosmos.local",
-                        approved_by="supervisor@transcosmos.local",
+                        requested_by="supervisor@snoc-flow.local",
+                        approved_by="supervisor@snoc-flow.local",
                         deployed_at=now - timedelta(hours=4),
                     ),
                     ChangeRecord(
@@ -537,7 +537,7 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                         rollback_plan="Kembalikan snapshot nginx.conf & reload service",
                         risk_level="MEDIUM",
                         status="PLANNED",
-                        requested_by="manager@transcosmos.local",
+                        requested_by="manager@snoc-flow.local",
                     ),
                 ]
             )
@@ -568,12 +568,12 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                         site_code="ALL",
                         endpoint_url="https://guardduty.ap-southeast-1.amazonaws.com",
                         auth_type="BEARER",
-                        mapping_json=json.dumps({"region": "ap-southeast-1", "account": "tcid-prod"}),
+                        mapping_json=json.dumps({"region": "ap-southeast-1", "account": "enterprise-prod"}),
                         is_enabled=True,
                         last_health_status="DRY_RUN_OK",
                         last_health_message="Baseline AWS Cloud EventBridge & GuardDuty aktif",
                         last_tested_at=now - timedelta(minutes=15),
-                        created_by="manager@transcosmos.local",
+                        created_by="manager@snoc-flow.local",
                     ),
                     ConnectorEndpoint(
                         slug="mikrotik-smg-gw",
@@ -582,14 +582,14 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                         vendor_driver="MIKROTIK_REST",
                         direction="BIDIRECTIONAL",
                         site_code="SEMARANG",
-                        endpoint_url="https://gw-smg-edge.transcosmos.co.id",
+                        endpoint_url="https://gw-smg-edge.example.com",
                         auth_type="BASIC",
                         mapping_json=json.dumps({"address_list": "SNOC_AUTO_BLOCK"}),
                         is_enabled=True,
                         last_health_status="DRY_RUN_OK",
                         last_health_message="RouterOS v7 REST API siap untuk isolasi address-list",
                         last_tested_at=now - timedelta(minutes=10),
-                        created_by="manager@transcosmos.local",
+                        created_by="manager@snoc-flow.local",
                     ),
                     ConnectorEndpoint(
                         slug="cloudflare-waf-edge",
@@ -600,12 +600,12 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                         site_code="ALL",
                         endpoint_url="https://api.cloudflare.com",
                         auth_type="BEARER",
-                        mapping_json=json.dumps({"zone_id": "cf-zone-tcid-prod"}),
+                        mapping_json=json.dumps({"zone_id": "cf-zone-enterprise-prod"}),
                         is_enabled=True,
                         last_health_status="DRY_RUN_OK",
                         last_health_message="Cloudflare IP Access Rules API siap",
                         last_tested_at=now - timedelta(minutes=8),
-                        created_by="manager@transcosmos.local",
+                        created_by="manager@snoc-flow.local",
                     ),
                     ConnectorEndpoint(
                         slug="custom-prtg-smg",
@@ -630,7 +630,7 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                         last_health_status="DRY_RUN_OK",
                         last_health_message="Dynamic JSONPath Mapper aktif untuk webhook eksternal apa pun",
                         last_tested_at=now - timedelta(minutes=5),
-                        created_by="supervisor@transcosmos.local",
+                        created_by="supervisor@snoc-flow.local",
                     ),
                 ]
             )
@@ -647,7 +647,7 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                     tier3_minutes=30,
                     notify_channels="TEAMS,TELEGRAM,EMAIL_SMTP",
                     is_enabled=True,
-                    updated_by="manager@transcosmos.local",
+                    updated_by="manager@snoc-flow.local",
                 ),
                 EscalationPolicy(
                     name="P2 Operational SLA Escalation",
@@ -658,7 +658,7 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                     tier3_minutes=60,
                     notify_channels="TEAMS,TELEGRAM",
                     is_enabled=True,
-                    updated_by="manager@transcosmos.local",
+                    updated_by="manager@snoc-flow.local",
                 ),
             ]
         )
@@ -669,8 +669,8 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                 PublicAssetMonitor(
                     name="Customer Portal CX (Public)",
                     site_code="SEMARANG",
-                    url="https://portal-cx.transcosmos.co.id/",
-                    domain="portal-cx.transcosmos.co.id",
+                    url="https://portal-cx.example.com/",
+                    domain="portal-cx.example.com",
                     baseline_body_sha256=hashlib.sha256(b"portal-cx-baseline-v8").hexdigest(),
                     baseline_headers_json=json.dumps({
                         "content-security-policy": "default-src 'self'",
@@ -687,8 +687,8 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                 PublicAssetMonitor(
                     name="Corporate Website & Careers (HQ)",
                     site_code="HQ_JAKARTA",
-                    url="https://www.transcosmos.co.id/",
-                    domain="www.transcosmos.co.id",
+                    url="https://www.example.com/",
+                    domain="www.example.com",
                     baseline_body_sha256=hashlib.sha256(b"corporate-site-baseline-v8").hexdigest(),
                     baseline_headers_json=json.dumps({
                         "content-security-policy": "default-src 'self'",
@@ -714,7 +714,7 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                     full_name="Rizky Pratama",
                     role_title="SNOC Supervisor (Semarang)",
                     phone="+62-811-0001-101",
-                    email="supervisor@transcosmos.local",
+                    email="supervisor@snoc-flow.local",
                     notify_method="PHONE_AND_EMAIL",
                 ),
                 EscalationContact(
@@ -723,7 +723,7 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                     full_name="Andi Wijaya",
                     role_title="IT Ops & Security Manager",
                     phone="+62-811-0001-202",
-                    email="manager@transcosmos.local",
+                    email="manager@snoc-flow.local",
                     notify_method="PHONE_AND_EMAIL",
                 ),
                 EscalationContact(
@@ -732,7 +732,7 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                     full_name="Budi Santoso",
                     role_title="HQ Network & Security Lead",
                     phone="+62-811-0001-303",
-                    email="hq.operator@transcosmos.local",
+                    email="hq.operator@snoc-flow.local",
                     notify_method="TELEGRAM_AND_EMAIL",
                 ),
             ]
@@ -746,8 +746,8 @@ def seed_demo_data(db: Session, force_operational_reseed: bool = False) -> None:
                 request_type="SIEM_TUNING",
                 title="Tuning threshold rule WAZUH-5712 untuk IP scanner internal terotorisasi",
                 description="Mohon evaluasi whitelist scanner vulnerability internal terjadwal agar mengurangi false positive.",
-                requester_email="l1.operator@transcosmos.local",
-                assigned_to="supervisor@transcosmos.local",
+                requester_email="l1.operator@snoc-flow.local",
+                assigned_to="supervisor@snoc-flow.local",
                 status="IN_PROGRESS",
                 first_response_sla_hours=1,
                 completion_sla_hours=24,

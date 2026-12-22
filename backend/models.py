@@ -469,7 +469,7 @@ class EscalationPolicy(Base):
     tier3_minutes: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
     notify_channels: Mapped[str] = mapped_column(String(120), default="TEAMS,TELEGRAM", nullable=False)
     is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    updated_by: Mapped[str] = mapped_column(String(120), default="system@transcosmos.local", nullable=False)
+    updated_by: Mapped[str] = mapped_column(String(120), default="system@snoc-flow.local", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
 

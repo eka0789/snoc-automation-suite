@@ -339,7 +339,7 @@ def normalize_cloudflare_payload(payload: dict[str, Any]) -> list[WebhookAlertIn
     site = _normalize_site(payload.get("site_code") or data.get("site_code") or "HQ_JAKARTA")
     alert_type = str(payload.get("alert_type") or data.get("alert_type") or "dos_attack_l7")
     is_noc = "health" in alert_type.lower() or "origin" in alert_type.lower() or "tunnel" in alert_type.lower()
-    host = str(data.get("zone_name") or data.get("host") or payload.get("host") or "edge-cf-transcosmos.co.id")[:100]
+    host = str(data.get("zone_name") or data.get("host") or payload.get("host") or "edge-cf-example.com")[:100]
     src_ip = data.get("client_ip") or data.get("src_ip") or payload.get("src_ip")
     title = str(payload.get("text") or payload.get("name") or f"Cloudflare {alert_type} pada {host}")
     return [

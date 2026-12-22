@@ -352,7 +352,7 @@ def _simulate_case5_dlq_and_sla_watchdog(db: Session, user: User, request_id: st
     )
     db.commit()
 
-    watchdog_summary = run_watchdog_cycle(db, request_id=request_id, actor_email="snoc-watchdog@transcosmos.local")
+    watchdog_summary = run_watchdog_cycle(db, request_id=request_id, actor_email="snoc-watchdog@snoc-flow.local")
     return {
         "case_id": "case5_dlq_and_sla_watchdog",
         "title": "Simulasi 5 — Watchdog Otonom (TTL Auto-Expire, SLA Breach & DLQ Replay)",
@@ -689,7 +689,7 @@ def _simulate_case9_v6_universal_connectors_cloud_network(db: Session, user: Use
             },
         }
     )
-    aws_ing = ingest_alert(db, aws_alerts[0], request_id=request_id, actor_email="aws-guardduty@transcosmos.local")
+    aws_ing = ingest_alert(db, aws_alerts[0], request_id=request_id, actor_email="aws-guardduty@snoc-flow.local")
 
     cf_alerts = normalize_cloudflare_payload(
         {
@@ -697,10 +697,10 @@ def _simulate_case9_v6_universal_connectors_cloud_network(db: Session, user: Use
             "site_code": site,
             "alert_type": "dos_attack_l7",
             "severity": "critical",
-            "data": {"zone_name": "portal-cx.transcosmos.co.id", "client_ip": "198.51.100.44", "action": "managed_challenge"},
+            "data": {"zone_name": "portal-cx.example.com", "client_ip": "198.51.100.44", "action": "managed_challenge"},
         }
     )
-    cf_ing = ingest_alert(db, cf_alerts[0], request_id=request_id, actor_email="cloudflare-edge@transcosmos.local")
+    cf_ing = ingest_alert(db, cf_alerts[0], request_id=request_id, actor_email="cloudflare-edge@snoc-flow.local")
 
     # 3. Dynamic JSONPath webhook ingest (custom PRTG / SNMP) + Syslog collector batch
     conn = repo.get_connector_by_slug("custom-prtg-smg")
@@ -734,7 +734,7 @@ def _simulate_case9_v6_universal_connectors_cloud_network(db: Session, user: Use
             "raw_summary": "Syslog/SNMP collector mendeteksi interface trunk down.",
         }
     )
-    sys_ing = ingest_alert(db, sys_alerts[0], request_id=request_id, actor_email="snoc-collector@transcosmos.local")
+    sys_ing = ingest_alert(db, sys_alerts[0], request_id=request_id, actor_email="snoc-collector@snoc-flow.local")
 
     # 4. Propose multi-vendor containment (Cloudflare WAF IP block)
     guard_id = None
@@ -804,7 +804,7 @@ def _simulate_case10_v8_soc_maturity_phishing_owasp_defacement(db: Session, user
             source_type="SOC",
             source_tool="Cloudflare WAF",
             site_code=site,
-            host="portal-cx.transcosmos.co.id",
+            host="portal-cx.example.com",
             src_ip="203.0.113.99",
             rule_id="WAF-OWASP-SQLI",
             rule_level=12,

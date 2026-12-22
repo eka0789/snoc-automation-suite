@@ -95,7 +95,7 @@ class Settings(BaseSettings):
     snoc_smtp_use_tls: bool = Field(default=True)
     snoc_smtp_username: str = Field(default="")
     snoc_smtp_password: str = Field(default="")
-    snoc_smtp_from_email: str = Field(default="snoc-alerts@transcosmos.local")
+    snoc_smtp_from_email: str = Field(default="snoc-alerts@snoc-flow.local")
     snoc_smtp_to_emails: str = Field(default="")
     snoc_watchdog_run_probes: bool = Field(default=True)
     snoc_workflows_path: str = Field(default="")

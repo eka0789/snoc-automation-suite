@@ -111,7 +111,7 @@ def drain_ingest_queue(db: Session, max_items: int = 100, request_id: str = "que
                 db,
                 alert_in,
                 request_id=request_id,
-                actor_email=f"async-queue-{item.get('source', 'webhook')}@transcosmos.local",
+                actor_email=f"async-queue-{item.get('source', 'webhook')}@snoc-flow.local",
             )
             processed += 1
             if res.get("ticket_code"):

@@ -40,7 +40,7 @@ def cmd_create_admin(args: argparse.Namespace) -> int:
         )
         repo.write_audit_log(
             request_id="cli-bootstrap",
-            actor_email="system-cli@transcosmos.local",
+            actor_email="system-cli@snoc-flow.local",
             actor_role="SYSTEM_CLI",
             site_code=args.site,
             action="CLI_USER_CREATED",
@@ -74,7 +74,7 @@ def cmd_reset_password(args: argparse.Namespace) -> int:
         repo.revoke_all_user_refresh_tokens(user.id)
         repo.write_audit_log(
             request_id="cli-reset-password",
-            actor_email="system-cli@transcosmos.local",
+            actor_email="system-cli@snoc-flow.local",
             actor_role="SYSTEM_CLI",
             site_code=user.site_code,
             action="CLI_PASSWORD_RESET",
